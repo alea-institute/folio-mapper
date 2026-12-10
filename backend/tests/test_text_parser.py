@@ -72,11 +72,16 @@ def test_tab_delimited_hierarchical():
 
 def test_tab_delimited_flat():
     """Tab-delimited data that doesn't form a hierarchy → flat."""
-    text = "Name\tAge\tCity\nAlice\t30\tNYC\nBob\t25\tLA\nCarol\t35\tSF"
+    text = "Name\tAge\tCity\nAlice \\| Bob\t30\tNYC\nCarol | Dan\t25\tLA\nEve\t35\tSF"
     result = parse_text(text)
     # Not hierarchical (all rows have multiple non-empty cells)
     assert result.format == "flat"
     assert result.total_items == 3  # 3 data rows (header detected and removed)
+    assert [(item.index, item.text) for item in result.items] == [
+        (0, r"Alice \| Bob"),
+        (1, "Carol | Dan"),
+        (2, "Eve"),
+    ]
 
 
 def test_plain_text_no_tabs():
@@ -189,12 +194,103 @@ def test_markdown_table_parsed():
     assert result.total_items > 0
 
 
+def test_markdown_escaped_pipes_in_headers_and_cells():
+    text = "\n".join(
+        [
+            r"  | Category \| Kind | Notes |  ",
+            "| :--- | ---: |",
+            r"| A \| B | one |",
+            r"Other | ends \|",
+        ]
+    )
+    result = parse_text(text)
+
+    assert result.format == "flat"
+    assert result.headers == ["Category | Kind", "Notes"]
+    assert result.raw_preview == [
+        ["Category | Kind", "Notes"],
+        ["A | B", "one"],
+        ["Other", "ends |"],
+    ]
+    assert result.total_items == 2
+    assert [(item.index, item.text) for item in result.items] == [
+        (0, "A | B"),
+        (1, "Other"),
+    ]
+
+
+def test_markdown_pipe_escaping_preserves_other_backslashes():
+    text = "\n".join(
+        [
+            "Label | Notes",
+            "--- | ---",
+            r"Folder\name\\| literal \\\| value",
+            "Another | note",
+        ]
+    )
+    result = parse_text(text)
+
+    assert result.format == "flat"
+    assert result.headers == ["Label", "Notes"]
+    assert result.raw_preview == [
+        ["Label", "Notes"],
+        [r"Folder\name\\", r"literal \\| value"],
+        ["Another", "note"],
+    ]
+    assert [(item.index, item.text) for item in result.items] == [
+        (0, r"Folder\name\\"),
+        (1, "Another"),
+    ]
+
+
+def test_markdown_consecutive_pipes_preserve_hierarchy_depth():
+    text = "\n".join(
+        [
+            "| --- | --- | --- |",
+            r"| Root \| Group |||",
+            "|| Section ||",
+            r"||| Leaf \||",
+            "|| Sibling ||",
+        ]
+    )
+    result = parse_text(text)
+
+    assert result.format == "hierarchical"
+    assert result.total_items == 4
+    assert result.raw_preview == [
+        ["Root | Group", "", ""],
+        ["", "Section", ""],
+        ["", "", "Leaf |"],
+        ["", "Sibling", ""],
+    ]
+    assert [(item.index, item.text, item.ancestry) for item in result.items] == [
+        (0, "Root | Group", []),
+        (1, "Section", ["Root | Group"]),
+        (2, "Leaf |", ["Root | Group", "Section"]),
+        (3, "Sibling", ["Root | Group"]),
+    ]
+    assert result.hierarchy is not None
+    (root,) = result.hierarchy
+    section, sibling = root.children
+    (leaf,) = section.children
+    assert [(node.label, node.depth) for node in (root, section, leaf, sibling)] == [
+        ("Root | Group", 0),
+        ("Section", 1),
+        ("Leaf |", 2),
+        ("Sibling", 1),
+    ]
+
+
 def test_markdown_like_without_separator():
     """Text with pipes but no separator row should fall back to plain text."""
-    text = "this | is | just text\nanother | line | here"
+    text = "this | is | just text\nanother \\| line"
     result = parse_text(text)
     assert result.format == "text_multi"
     assert result.total_items == 2
+    assert [(item.index, item.text) for item in result.items] == [
+        (0, "this | is | just text"),
+        (1, r"another \| line"),
+    ]
 
 
 def test_single_tab_delimited_line():
