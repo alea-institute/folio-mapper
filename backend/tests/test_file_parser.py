@@ -1,4 +1,8 @@
 from pathlib import Path
+from unittest.mock import Mock
+from xml.etree.ElementTree import ParseError
+
+import pytest
 
 from app.services.file_parser import parse_file
 
@@ -68,3 +72,31 @@ def test_parse_tsv():
     assert result.headers == ["Name", "Description"]
     assert result.total_items == 2
     assert result.items[0].text == "Contract Law"
+
+
+def test_parse_invalid_xlsx(invalid_xlsx: bytes):
+    with pytest.raises(ValueError, match=r"Invalid Excel workbook.*\.xlsx"):
+        parse_file(invalid_xlsx, "bad.xlsx")
+
+
+def test_parse_xlsx_closes_workbook_on_iteration_error(monkeypatch):
+    def broken_rows(*, values_only):
+        yield ("Contract Law",)
+        raise ParseError("Malformed worksheet XML")
+
+    workbook = Mock()
+    workbook.active.iter_rows.side_effect = broken_rows
+    monkeypatch.setattr("app.services.file_parser.load_workbook", lambda **kwargs: workbook)
+
+    try:
+        with pytest.raises(ValueError, match="Invalid Excel workbook"):
+            parse_file(b"", "bad.xlsx")
+    finally:
+        workbook.close.assert_called_once_with()
+
+
+def test_parse_xlsx_preserves_dimension_error(valid_xlsx: bytes, monkeypatch):
+    monkeypatch.setattr("app.services.file_parser.MAX_ROWS", 1)
+
+    with pytest.raises(ValueError, match=r"File has too many rows \(2\). Maximum is 1."):
+        parse_file(valid_xlsx, "topics.xlsx")

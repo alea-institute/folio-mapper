@@ -6,6 +6,7 @@ from httpx import ASGITransport, AsyncClient
 from app.main import app
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
+XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 @pytest.fixture
@@ -70,6 +71,32 @@ async def test_upload_hierarchical_csv(client: AsyncClient):
     assert data["format"] == "hierarchical"
     assert data["hierarchy"] is not None
     assert len(data["hierarchy"]) == 2
+
+
+@pytest.mark.anyio
+async def test_upload_invalid_xlsx(client: AsyncClient, invalid_xlsx: bytes):
+    resp = await client.post(
+        "/api/parse/file",
+        files={"file": ("bad.xlsx", invalid_xlsx, XLSX_CONTENT_TYPE)},
+    )
+    assert resp.status_code == 400
+    assert resp.json() == {
+        "detail": "Invalid Excel workbook. Save a new .xlsx copy and try again."
+    }
+
+
+@pytest.mark.anyio
+async def test_upload_xlsx_uses_active_sheet(client: AsyncClient, valid_xlsx: bytes):
+    resp = await client.post(
+        "/api/parse/file",
+        files={"file": ("topics.xlsx", valid_xlsx, XLSX_CONTENT_TYPE)},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["format"] == "flat"
+    assert data["source_filename"] == "topics.xlsx"
+    assert data["total_items"] == 2
+    assert [item["text"] for item in data["items"]] == ["Contract Law", "Tort Law"]
 
 
 @pytest.mark.anyio
