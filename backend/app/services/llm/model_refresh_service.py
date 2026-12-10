@@ -37,6 +37,8 @@ logger = logging.getLogger(__name__)
 # Module-level state (singleton pattern, matching owl_update_service.py)
 # ---------------------------------------------------------------------------
 _lock = threading.Lock()
+# The current timer owns the schedule until it is replaced or stopped,
+# including while its callback is refreshing.
 _timer: threading.Timer | None = None
 _cache: dict[str, list[ModelInfo]] = {}
 _cache_source: dict[str, str] = {}  # provider value -> "env" | "aggregator"
@@ -138,37 +140,61 @@ async def _refresh_all() -> tuple[dict[str, list[ModelInfo]], dict[str, str]]:
 
 
 def _do_refresh() -> None:
-    """Run one refresh cycle and atomically swap in the new cache."""
+    """Run one admitted refresh cycle and publish its result."""
     global _refresh_status, _last_refresh_time, _cache, _cache_source
 
+    result = None
+    try:
+        result = asyncio.run(_refresh_all())
+    except Exception:
+        logger.exception("Model refresh loop error")
+    finally:
+        with _lock:
+            if result is None:
+                _refresh_status = "error"
+            else:
+                _cache, _cache_source = result
+                _last_refresh_time = datetime.now(timezone.utc).isoformat()
+                _refresh_status = "ok"
+
+
+def _refresh_loop(timer: threading.Timer) -> None:
+    """Run an owned periodic tick, then rearm it if still owned."""
+    global _timer, _refresh_status
+
     with _lock:
-        _refresh_status = "refreshing"
-        try:
-            new_cache, new_source = asyncio.run(_refresh_all())
-            _cache = new_cache  # atomic reference swap — readers see old or new, never partial
-            _cache_source = new_source
-            _last_refresh_time = datetime.now(timezone.utc).isoformat()
-            _refresh_status = "ok"
-        except Exception as e:
-            _refresh_status = "error"
-            logger.error("Model refresh loop error: %s", e, exc_info=True)
+        if _timer is not timer:
+            return
+        if _disabled():
+            _timer = None
+            return
+        run_refresh = _refresh_status != "refreshing"
+        if run_refresh:
+            _refresh_status = "refreshing"
+
+    try:
+        if run_refresh:
+            _do_refresh()
+    finally:
+        with _lock:
+            if _timer is timer:
+                _timer = None
+                if not _disabled():
+                    _schedule_timer(_interval())
 
 
-def _refresh_loop() -> None:
-    """Run one refresh cycle and reschedule. Runs in a timer thread."""
-    if _disabled():
-        return
-    _do_refresh()
-    _schedule_next()
-
-
-def _schedule_next() -> None:
+def _schedule_timer(delay: int) -> None:
+    """Arm an owned timer while holding the lifecycle lock."""
     global _timer
-    if _disabled():
-        return
-    _timer = threading.Timer(_interval(), _refresh_loop)
-    _timer.daemon = True
-    _timer.start()
+
+    timer = threading.Timer(delay, lambda: _refresh_loop(timer))
+    timer.daemon = True
+    _timer = timer
+    try:
+        timer.start()
+    except RuntimeError:
+        _timer = None
+        raise
 
 
 # ---------------------------------------------------------------------------
@@ -177,21 +203,20 @@ def _schedule_next() -> None:
 
 def start_model_refresher() -> None:
     """Start the periodic model refresher. Called from lifespan."""
-    if _disabled():
-        logger.info("Model refresher disabled")
-        return
+    with _lock:
+        if _disabled():
+            logger.info("Model refresher disabled")
+            return
+        if _timer is not None:
+            return
 
-    if _refresh_on_startup():
         # Brief delay so startup isn't blocked on provider network calls.
-        timer = threading.Timer(15, _refresh_loop)
-        timer.daemon = True
-        timer.start()
-    else:
-        _schedule_next()
+        interval = _interval()
+        _schedule_timer(15 if _refresh_on_startup() else interval)
 
     logger.info(
         "Model refresher started (interval=%ds, env-keyed providers=%s)",
-        _interval(),
+        interval,
         [p.value for p in _providers_with_env_keys()],
     )
 
@@ -199,9 +224,10 @@ def start_model_refresher() -> None:
 def stop_model_refresher() -> None:
     """Stop the periodic model refresher. Called on shutdown."""
     global _timer
-    if _timer:
-        _timer.cancel()
-        _timer = None
+    with _lock:
+        if _timer is not None:
+            _timer.cancel()
+            _timer = None
     logger.info("Model refresher stopped")
 
 
@@ -234,14 +260,24 @@ def get_refresh_status() -> dict:
 
 
 def trigger_model_refresh() -> dict:
-    """Manually trigger a refresh cycle (used by the API / on demand)."""
-    threading.Thread(target=_refresh_loop, daemon=True).start()
+    """Start one manual refresh when no sweep is reserved or running."""
+    global _refresh_status
+
+    with _lock:
+        if not _disabled() and _refresh_status != "refreshing":
+            previous_status = _refresh_status
+            _refresh_status = "refreshing"
+            try:
+                threading.Thread(target=_do_refresh, daemon=True).start()
+            except RuntimeError:
+                _refresh_status = previous_status
+                raise
     return get_refresh_status()
 
 
 def reset_model_refresher() -> None:
     """Reset all state. Used in tests."""
-    global _timer, _cache, _cache_source, _provider_status, _last_refresh_time, _refresh_status
+    global _cache, _cache_source, _provider_status, _last_refresh_time, _refresh_status
     stop_model_refresher()
     _cache = {}
     _cache_source = {}
