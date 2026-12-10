@@ -177,21 +177,61 @@ def test_excel_paste_realistic():
     assert "Real estate finance (non-securitized)" in commercial.ancestry
 
 
-def test_markdown_table_parsed():
-    """Markdown table with separator row should be parsed as tabular."""
+def test_markdown_flat_table_with_one_data_row():
+    result = parse_text("| Category | Notes |\n| --- | --- |\n| Insurance | Coverage |")
+
+    assert result.format == "flat"
+    assert result.total_items == 1
+    assert [(item.index, item.text) for item in result.items] == [(0, "Insurance")]
+    assert result.headers == ["Category", "Notes"]
+    assert result.raw_preview == [["Category", "Notes"], ["Insurance", "Coverage"]]
+
+
+def test_markdown_hierarchical_table_with_headers():
     text = (
         "| Category | Subcategory |\n"
         "| --- | --- |\n"
-        "| Insurance | |\n"
-        "| | Finance |\n"
+        "| Insurance | Finance |\n"
         "| | Health |\n"
-        "| Contract | |\n"
-        "| | Party A |"
+        "| | Claims |\n"
+        "| Contract | Parties |\n"
+        "| | Formation |"
     )
     result = parse_text(text)
-    # Should be parsed as tabular (hierarchy depends on data pattern)
-    assert result.format in ("hierarchical", "flat")
-    assert result.total_items > 0
+
+    assert result.format == "hierarchical"
+    assert result.headers == ["Category", "Subcategory"]
+    assert result.total_items == 7
+    assert [(item.text, item.ancestry) for item in result.items] == [
+        ("Insurance", []),
+        ("Finance", ["Insurance"]),
+        ("Health", ["Insurance"]),
+        ("Claims", ["Insurance"]),
+        ("Contract", []),
+        ("Parties", ["Contract"]),
+        ("Formation", ["Contract"]),
+    ]
+    assert result.raw_preview == [
+        ["Category", "Subcategory"],
+        ["Insurance", ""],
+        ["", "Finance"],
+        ["", "Health"],
+        ["", "Claims"],
+    ]
+
+
+def test_markdown_flat_table_with_leading_separator():
+    text = "| --- | --- |\n| Insurance | Coverage |\n| Contract | Terms |\n| Property | Title |"
+    result = parse_text(text)
+
+    assert result.format == "flat"
+    assert [item.text for item in result.items] == ["Insurance", "Contract", "Property"]
+    assert result.headers is None
+    assert result.raw_preview == [
+        ["Insurance", "Coverage"],
+        ["Contract", "Terms"],
+        ["Property", "Title"],
+    ]
 
 
 def test_markdown_escaped_pipes_in_headers_and_cells():
@@ -257,6 +297,7 @@ def test_markdown_consecutive_pipes_preserve_hierarchy_depth():
 
     assert result.format == "hierarchical"
     assert result.total_items == 4
+    assert result.headers is None
     assert result.raw_preview == [
         ["Root | Group", "", ""],
         ["", "Section", ""],
