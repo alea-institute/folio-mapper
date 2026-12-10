@@ -65,10 +65,20 @@ def parse_tabular(
             source_filename=filename,
         )
 
-    headers, data_rows = detect_headers(rows)
+    first_meaningful_row = 0
+    for row in rows:
+        if any(cell.strip() for cell in row):
+            break
+        first_meaningful_row += 1
+
+    detection_rows = rows[first_meaningful_row:] if first_meaningful_row else rows
+    headers, data_rows = detect_headers(detection_rows)
 
     if detect_hierarchy(data_rows):
-        return parse_hierarchical(data_rows, headers=headers, filename=filename)
+        result = parse_hierarchical(data_rows, headers=headers, filename=filename)
+        if first_meaningful_row:
+            result.raw_preview = rows[:5]
+        return result
 
     # Flat: extract items from first non-empty column of each row
     items: list[ParseItem] = []
