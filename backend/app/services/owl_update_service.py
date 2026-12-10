@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 # Module-level state (singleton pattern matching embedding/service.py)
 # ---------------------------------------------------------------------------
 _update_lock = threading.Lock()
+_timer_lock = threading.Lock()
 _last_check_time: str | None = None
 _last_update_time: str | None = None
 _last_commit_sha: str | None = None
@@ -260,14 +261,19 @@ def _apply_update() -> None:
 # Update loop
 # ---------------------------------------------------------------------------
 
-def _update_loop() -> None:
-    """Check for updates and reschedule. Runs in a timer thread."""
-    global _update_status, _timer
-
-    if _disabled():
-        return
+def _check_once(timer: threading.Timer | None = None) -> None:
+    """Check for updates, skipping a periodic tick that has lost ownership."""
+    global _update_status
 
     with _update_lock:
+        if _disabled():
+            return
+        if timer is not None:
+            # A tick may have waited for a manual check or forced update.
+            with _timer_lock:
+                if _timer is not timer:
+                    return
+
         _update_status = "checking"
         try:
             has_update = _check_github_for_update()
@@ -279,19 +285,40 @@ def _update_loop() -> None:
             _update_status = "error"
             logger.error("Update loop error: %s", e, exc_info=True)
 
-    # Reschedule
-    _schedule_next()
 
-
-def _schedule_next() -> None:
-    """Schedule the next check after the configured interval."""
+def _periodic_tick(timer: threading.Timer) -> None:
+    """Hand the schedule to a successor if this tick still owns it."""
     global _timer
-    if _disabled():
-        return
-    interval = _check_interval()
-    _timer = threading.Timer(interval, _update_loop)
-    _timer.daemon = True
-    _timer.start()
+
+    try:
+        _check_once(timer)
+    finally:
+        with _timer_lock:
+            if _timer is timer:
+                _timer = None
+                if not _disabled():
+                    _start_timer(_reserve_timer(_check_interval()))
+
+
+def _reserve_timer(delay: int) -> threading.Timer:
+    """Record an unstarted timer while holding the timer lock."""
+    global _timer
+
+    timer = threading.Timer(delay, lambda: _periodic_tick(timer))
+    timer.daemon = True
+    _timer = timer
+    return timer
+
+
+def _start_timer(timer: threading.Timer) -> None:
+    """Start the owned timer while holding the timer lock."""
+    global _timer
+
+    try:
+        timer.start()
+    except RuntimeError:
+        _timer = None
+        raise
 
 
 # ---------------------------------------------------------------------------
@@ -300,33 +327,38 @@ def _schedule_next() -> None:
 
 def start_update_checker(interval: int | None = None) -> None:
     """Start the periodic update checker. Called from lifespan."""
-    global _concept_count
+    global _concept_count, _label_count, _branch_count
 
-    if _disabled():
-        logger.info("OWL update checker disabled")
-        return
+    with _timer_lock:
+        if _disabled():
+            logger.info("OWL update checker disabled")
+            return
+        if _timer is not None:
+            return
 
-    _load_meta()
+        _load_meta()
+        # Reserve the first timer before loading the ontology so stop can cancel it.
+        timer = _reserve_timer(10 if _check_on_startup() else _check_interval())
 
-    # Capture current concept/label/branch counts from folio_service
+    counts = None
     try:
         from app.services.folio_service import get_folio
         folio = get_folio()
         if folio:
-            _concept_count = len(folio.classes)
-            _label_count = sum(1 + len(c.alternative_labels or []) for c in folio.classes)
-            _branch_count = _count_branches(folio)
+            counts = (
+                len(folio.classes),
+                sum(1 + len(c.alternative_labels or []) for c in folio.classes),
+                _count_branches(folio),
+            )
     except Exception:
         pass
 
-    if _check_on_startup():
-        # Run first check after a brief delay to let FOLIO finish loading
-        delay = 10
-        timer = threading.Timer(delay, _update_loop)
-        timer.daemon = True
-        timer.start()
-    else:
-        _schedule_next()
+    with _timer_lock:
+        if _timer is not timer:
+            return
+        if counts is not None:
+            _concept_count, _label_count, _branch_count = counts
+        _start_timer(timer)
 
     logger.info(
         "OWL update checker started (interval=%ds, branch=%s)",
@@ -338,9 +370,10 @@ def start_update_checker(interval: int | None = None) -> None:
 def stop_update_checker() -> None:
     """Stop the periodic update checker. Called on shutdown."""
     global _timer
-    if _timer:
-        _timer.cancel()
-        _timer = None
+    with _timer_lock:
+        if _timer is not None:
+            _timer.cancel()
+            _timer = None
     logger.info("OWL update checker stopped")
 
 
@@ -360,8 +393,8 @@ def get_update_status() -> OWLUpdateStatus:
 
 
 def trigger_update_check() -> OWLUpdateStatus:
-    """Manually trigger an update check. Returns status after check."""
-    threading.Thread(target=_update_loop, daemon=True).start()
+    """Start a one-off check in the background and return the current status."""
+    threading.Thread(target=_check_once, daemon=True).start()
     return get_update_status()
 
 
@@ -383,7 +416,7 @@ def force_update() -> OWLUpdateStatus:
 def reset_update_service() -> None:
     """Reset all state. Used in tests."""
     global _last_check_time, _last_update_time, _last_commit_sha
-    global _update_status, _update_error, _concept_count, _label_count, _branch_count, _timer
+    global _update_status, _update_error, _concept_count, _label_count, _branch_count
     stop_update_checker()
     _last_check_time = None
     _last_update_time = None
@@ -393,4 +426,3 @@ def reset_update_service() -> None:
     _concept_count = 0
     _label_count = 0
     _branch_count = 0
-    _timer = None

@@ -16,6 +16,7 @@ from app.models.pipeline_models import (
     MandatoryFallbackRequest,
     MandatoryFallbackResponse,
 )
+from app.services import owl_update_service
 from app.services.auth import extract_api_key
 from app.services.folio_service import (
     build_entity_graph,
@@ -25,11 +26,6 @@ from app.services.folio_service import (
     lookup_concept_detail,
     search_all_items,
     warmup_folio,
-)
-from app.services.owl_update_service import (
-    force_update,
-    get_update_status,
-    trigger_update_check,
 )
 from app.services.pipeline.mandatory_fallback import run_mandatory_fallback
 
@@ -144,18 +140,18 @@ async def mandatory_fallback(
 @limiter.limit("60/minute")
 async def owl_update_status(request: Request) -> OWLUpdateStatus:
     """Check OWL ontology update status."""
-    return get_update_status()
+    return owl_update_service.get_update_status()
 
 
 @router.post("/owl-update/check", response_model=OWLUpdateStatus)
 @limiter.limit("5/minute")
 async def owl_update_check(request: Request) -> OWLUpdateStatus:
     """Manually trigger an OWL update check."""
-    return trigger_update_check()
+    return owl_update_service.trigger_update_check()
 
 
 @router.post("/owl-update/force", response_model=OWLUpdateStatus)
 @limiter.limit("2/minute")
 async def owl_update_force(request: Request) -> OWLUpdateStatus:
     """Force re-download of the OWL ontology."""
-    return force_update()
+    return owl_update_service.force_update()
