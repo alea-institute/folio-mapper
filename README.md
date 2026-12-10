@@ -101,10 +101,15 @@ pnpm install --frozen-lockfile
 cd backend
 uv sync --locked --extra dev --python 3.12
 
+# Check that the installed FOLIO libraries match the declared and locked pins
+.venv/bin/python scripts/check_dependency_pins.py
+
 # Optional: Enable embedding semantic search
 uv sync --locked --extra dev --extra embedding
 cd ..
 ```
+
+The FOLIO pin check exits with status 1 if either library is out of sync, installed in editable mode, or missing metadata.
 
 ### Run
 
