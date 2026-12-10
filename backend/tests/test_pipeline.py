@@ -720,6 +720,30 @@ async def test_stage3_fallback_on_llm_failure(llm_config):
 
 
 @pytest.mark.anyio
+async def test_stage3_preserves_ranking_when_provider_setup_fails(llm_config):
+    from app.services.pipeline.stage3_judge import run_stage3
+
+    prescan = PreScanResult(segments=[], raw_text="test")
+    ranked = [
+        RankedCandidate(iri_hash="R2", score=92.5),
+        RankedCandidate(iri_hash="R3", score=70.25),
+        RankedCandidate(iri_hash="R1", score=70.25),
+    ]
+
+    with patch(
+        "app.services.pipeline.stage3_judge.get_provider",
+        side_effect=ValueError("Provider setup failed"),
+    ):
+        result = await run_stage3("test", prescan, ranked, {}, llm_config)
+
+    assert [(j.iri_hash, j.original_score, j.adjusted_score, j.verdict) for j in result] == [
+        ("R2", 92.5, 92.5, "confirmed"),
+        ("R3", 70.25, 70.25, "confirmed"),
+        ("R1", 70.25, 70.25, "confirmed"),
+    ]
+
+
+@pytest.mark.anyio
 async def test_stage3_empty_ranked(llm_config):
     from app.services.pipeline.stage3_judge import run_stage3
 
