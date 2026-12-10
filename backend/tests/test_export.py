@@ -609,6 +609,108 @@ def test_expand_scope_mapped_with_related_deduplicates():
     assert hashes.count("RCriminalLaw") == 1
 
 
+@pytest.fixture
+def related_export_folio(monkeypatch):
+    classes = {
+        "RBranch": _mock_owl_class("RBranch"),
+        "RAncestor": _mock_owl_class("RAncestor", sub_class_of=["RBranch"]),
+        "RParent": _mock_owl_class(
+            "RParent", sub_class_of=["RAncestor"], parent_class_of=["RChild", "RSibling"],
+        ),
+        "RChild": _mock_owl_class(
+            "RChild", sub_class_of=["RParent"], parent_class_of=["RGrandchild"],
+        ),
+        "RSibling": _mock_owl_class("RSibling", sub_class_of=["RParent"]),
+        "RGrandchild": _mock_owl_class("RGrandchild", sub_class_of=["RChild"]),
+    }
+    folio = _make_mock_folio(classes)
+    monkeypatch.setattr("app.services.export_scope.get_folio", lambda: folio)
+    monkeypatch.setattr(
+        "app.services.export_scope.get_branch_for_class", lambda *_: "Area of Law",
+    )
+
+
+@pytest.mark.parametrize(
+    ("selected_hashes", "expected_relatives"),
+    [
+        (
+            ["RParent", "RChild"],
+            [("RSibling", "child"), ("RAncestor", "ancestor"), ("RGrandchild", "child")],
+        ),
+        (
+            ["RChild", "RParent"],
+            [("RGrandchild", "child"), ("RAncestor", "ancestor"), ("RSibling", "child")],
+        ),
+    ],
+)
+def test_direct_selections_keep_mapping_fields_in_csv(
+    related_export_folio, selected_hashes, expected_relatives,
+):
+    scores = {"RParent": 88.5, "RChild": 72.1}
+    row = _make_row(selected_concepts=[
+        _make_concept(iri_hash=iri_hash, score=scores[iri_hash]) for iri_hash in selected_hashes
+    ])
+    request = _make_request(rows=[row], options=_make_options(export_scope="mapped_with_related"))
+
+    csv_text = generate_csv(expand_scope(request)).decode("utf-8-sig")
+    csv_rows = list(csv.DictReader(io.StringIO(csv_text)))
+
+    direct = [(iri_hash, "Yes", "direct", str(scores[iri_hash])) for iri_hash in selected_hashes]
+    inferred = [(iri_hash, "No", role, "0.0") for iri_hash, role in expected_relatives]
+    assert [
+        (entry["IRI"], entry["Mapped"], entry["Relationship"], entry["Confidence"])
+        for entry in csv_rows
+    ] == direct + inferred
+    assert all(entry["Source Text"] == row.source_text for entry in csv_rows)
+
+
+def test_expand_scope_deduplicates_shared_ancestors(related_export_folio):
+    row = _make_row(selected_concepts=[
+        _make_concept(iri_hash="RChild"),
+        _make_concept(iri_hash="RSibling"),
+    ])
+    request = _make_request(rows=[row], options=_make_options(export_scope="mapped_with_related"))
+
+    expanded = expand_scope(request).rows[0].selected_concepts
+
+    assert [(c.iri_hash, c.relationship, c.is_mapped) for c in expanded] == [
+        ("RChild", "direct", True),
+        ("RSibling", "direct", True),
+        ("RGrandchild", "child", False),
+        ("RParent", "ancestor", False),
+        ("RAncestor", "ancestor", False),
+    ]
+
+
+@pytest.mark.parametrize("enrichment_raises", [False, True], ids=["missing", "error"])
+@pytest.mark.parametrize("first_scope", ["mapped_only", "mapped_with_related"])
+def test_direct_selection_fallback_allows_request_reuse(monkeypatch, enrichment_raises, first_scope):
+    original = _make_concept(is_mapped=False, mapping_source_text="Saved value", relationship="child")
+    row = _make_row(selected_concepts=[original])
+    request = _make_request(rows=[row])
+    classes = {original.iri_hash: _mock_owl_class()} if enrichment_raises else {}
+    folio = _make_mock_folio(classes)
+    monkeypatch.setattr("app.services.export_scope.get_folio", lambda: folio)
+    monkeypatch.setattr(
+        "app.services.export_scope.get_branch_for_class",
+        MagicMock(side_effect=ValueError("Metadata unavailable")),
+    )
+    second_scope = "mapped_with_related" if first_scope == "mapped_only" else "mapped_only"
+
+    for scope in (first_scope, second_scope):
+        request.options.export_scope = scope
+        before = request.model_dump()
+        concepts = expand_scope(request).rows[0].selected_concepts
+
+        assert [concept.model_dump() for concept in concepts] == [{
+            **before["rows"][0]["selected_concepts"][0],
+            "is_mapped": True,
+            "mapping_source_text": row.source_text,
+            "relationship": "direct",
+        }]
+        assert request.model_dump() == before
+
+
 def test_expand_scope_full_ontology():
     """full_ontology scope includes all classes with mapped flagging."""
     criminal = _mock_owl_class(iri_hash="RCriminalLaw", label="Criminal Law")

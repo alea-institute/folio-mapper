@@ -124,33 +124,37 @@ def enrich_concept(
     )
 
 
+def _enrich_direct_concept(
+    folio: FOLIO, concept: ExportConcept, source_text: str,
+) -> ExportConcept:
+    try:
+        enriched = enrich_concept(
+            folio,
+            concept.iri_hash,
+            score=concept.score,
+            is_mapped=True,
+            mapping_source_text=source_text,
+            relationship="direct",
+        )
+        if enriched is not None:
+            return enriched
+    except Exception:
+        logger.exception("enrich_concept failed for %s", concept.iri_hash)
+    return concept.model_copy(update={
+        "is_mapped": True,
+        "mapping_source_text": source_text,
+        "relationship": "direct",
+    })
+
+
 def _enrich_mapped_only(request: ExportRequest, folio: FOLIO) -> ExportRequest:
     """Enrich each mapped concept with full metadata."""
     new_rows: list[ExportRow] = []
     for row in request.rows:
-        enriched_concepts: list[ExportConcept] = []
-        for concept in row.selected_concepts:
-            try:
-                enriched = enrich_concept(
-                    folio,
-                    concept.iri_hash,
-                    score=concept.score,
-                    is_mapped=True,
-                    mapping_source_text=row.source_text,
-                    relationship="direct",
-                )
-            except Exception:
-                logger.exception("enrich_concept failed for %s", concept.iri_hash)
-                enriched = None
-            if enriched:
-                enriched_concepts.append(enriched)
-            else:
-                # Fallback: keep original concept with scope fields
-                concept.is_mapped = True
-                concept.mapping_source_text = row.source_text
-                concept.relationship = "direct"
-                enriched_concepts.append(concept)
-
+        enriched_concepts = [
+            _enrich_direct_concept(folio, concept, row.source_text)
+            for concept in row.selected_concepts
+        ]
         new_rows.append(ExportRow(
             item_index=row.item_index,
             source_text=row.source_text,
@@ -181,33 +185,17 @@ def _enrich_mapped_with_related(request: ExportRequest, folio: FOLIO) -> ExportR
     """Enrich mapped concepts + add direct ancestors and direct descendants."""
     new_rows: list[ExportRow] = []
     for row in request.rows:
-        concepts: list[ExportConcept] = []
+        direct_concepts: list[ExportConcept] = []
         seen_hashes: set[str] = set()
 
         for concept in row.selected_concepts:
-            # Enrich the mapped concept
-            try:
-                enriched = enrich_concept(
-                    folio,
-                    concept.iri_hash,
-                    score=concept.score,
-                    is_mapped=True,
-                    mapping_source_text=row.source_text,
-                    relationship="direct",
-                )
-            except Exception:
-                logger.exception("enrich_concept failed for %s", concept.iri_hash)
-                enriched = None
-            if enriched and enriched.iri_hash not in seen_hashes:
-                concepts.append(enriched)
-                seen_hashes.add(enriched.iri_hash)
-            elif not enriched and concept.iri_hash not in seen_hashes:
-                concept.is_mapped = True
-                concept.mapping_source_text = row.source_text
-                concept.relationship = "direct"
-                concepts.append(concept)
-                seen_hashes.add(concept.iri_hash)
+            if concept.iri_hash in seen_hashes:
+                continue
+            direct_concepts.append(_enrich_direct_concept(folio, concept, row.source_text))
+            seen_hashes.add(concept.iri_hash)
 
+        concepts = direct_concepts.copy()
+        for concept in direct_concepts:
             owl_class = folio[concept.iri_hash]
             if not owl_class:
                 continue
@@ -241,7 +229,7 @@ def _enrich_mapped_with_related(request: ExportRequest, folio: FOLIO) -> ExportR
                     current_hash = _extract_iri_hash(parent_iri)
                     visited_ancestors: set[str] = set()
                     while current_hash and len(visited_ancestors) < 10:
-                        if current_hash in seen_hashes or current_hash in visited_ancestors:
+                        if current_hash in visited_ancestors:
                             break
                         ancestor_class = folio[current_hash]
                         if not ancestor_class:
@@ -252,21 +240,22 @@ def _enrich_mapped_with_related(request: ExportRequest, folio: FOLIO) -> ExportR
                         ):
                             break
                         visited_ancestors.add(current_hash)
-                        try:
-                            ancestor = enrich_concept(
-                                folio,
-                                current_hash,
-                                score=0.0,
-                                is_mapped=False,
-                                mapping_source_text=row.source_text,
-                                relationship="ancestor",
-                            )
-                        except Exception:
-                            logger.exception("enrich_concept failed for ancestor %s", current_hash)
-                            break
-                        if ancestor:
-                            concepts.append(ancestor)
-                            seen_hashes.add(current_hash)
+                        if current_hash not in seen_hashes:
+                            try:
+                                ancestor = enrich_concept(
+                                    folio,
+                                    current_hash,
+                                    score=0.0,
+                                    is_mapped=False,
+                                    mapping_source_text=row.source_text,
+                                    relationship="ancestor",
+                                )
+                            except Exception:
+                                logger.exception("enrich_concept failed for ancestor %s", current_hash)
+                                break
+                            if ancestor:
+                                concepts.append(ancestor)
+                                seen_hashes.add(current_hash)
                         # Move up
                         current_hash = _extract_iri_hash(ancestor_class.sub_class_of[0])
 
