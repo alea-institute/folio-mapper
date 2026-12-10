@@ -248,7 +248,7 @@ def test_parse_ranking_json_valid():
     raw = json.dumps({
         "ranked": [
             {"iri_hash": "R1", "score": 95, "reasoning": "Exact match"},
-            {"iri_hash": "R2", "score": 80, "reasoning": "Strong match"},
+            {"iri_hash": "R2", "score": 80, "reasoning": None},
         ]
     })
     result = _parse_ranking_json(raw, known)
@@ -256,6 +256,7 @@ def test_parse_ranking_json_valid():
     assert len(result) == 2
     assert result[0].iri_hash == "R1"
     assert result[0].score == 95
+    assert result[1].reasoning == ""
 
 
 def test_parse_ranking_json_drops_unknown_hashes():
@@ -272,10 +273,11 @@ def test_parse_ranking_json_drops_unknown_hashes():
     assert result[0].iri_hash == "R1"
 
 
-def test_parse_ranking_json_clamps_scores():
+@pytest.mark.parametrize("score", [150, 10**400], ids=["above-range", "large-integer"])
+def test_parse_ranking_json_clamps_scores(score):
     known = {"R1"}
     raw = json.dumps({
-        "ranked": [{"iri_hash": "R1", "score": 150, "reasoning": "over"}]
+        "ranked": [{"iri_hash": "R1", "score": score, "reasoning": "over"}]
     })
     result = _parse_ranking_json(raw, known)
     assert result is not None
@@ -463,10 +465,80 @@ async def test_stage2_calls_llm(llm_config):
     assert len(result) == 1
     assert result[0].iri_hash == "R1"
     assert result[0].score == 92
+    assert result[0].reasoning == "Strong match"
     mock_provider.complete.assert_called_once()
     call_kwargs = mock_provider.complete.call_args
     assert call_kwargs.kwargs.get("temperature") == 0.1
     assert call_kwargs.kwargs.get("max_tokens") == 3072
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "response",
+    [
+        [{"iri_hash": "R2", "score": 95}],
+        {"ranked": [{"iri_hash": "R2", "score": float("inf")}]},
+    ],
+    ids=["array-root", "no-usable-rows"],
+)
+async def test_stage2_fallback_on_unusable_ranking(llm_config, response):
+    from app.services.pipeline.stage2_rank import run_stage2
+
+    prescan = PreScanResult(segments=[], raw_text="test")
+    candidates = [
+        ScopedCandidate(iri_hash="R1", label="First", branch="Service", score=80),
+        ScopedCandidate(iri_hash="R2", label="Second", branch="Service", score=70),
+    ]
+    mock_provider = AsyncMock()
+    mock_provider.complete = AsyncMock(return_value=json.dumps(response))
+
+    with patch("app.services.pipeline.stage2_rank.get_provider", return_value=mock_provider):
+        result = await run_stage2("test", prescan, candidates, llm_config)
+
+    assert [(row.iri_hash, row.score, row.reasoning) for row in result] == [
+        ("R1", 80, "local score (LLM ranking unavailable)"),
+        ("R2", 70, "local score (LLM ranking unavailable)"),
+    ]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "bad_row",
+    [
+        {"iri_hash": ["R3"], "score": 50},
+        {"iri_hash": {"id": "R3"}, "score": 50},
+        {"iri_hash": "UNKNOWN", "score": 50},
+        {"iri_hash": "R3", "score": float("nan")},
+        {"iri_hash": "R3", "score": float("inf")},
+        {"iri_hash": "R3", "score": float("-inf")},
+        {"iri_hash": "R3", "score": True},
+    ],
+    ids=["array-id", "object-id", "unknown-id", "nan", "infinity", "negative-infinity", "boolean"],
+)
+async def test_stage2_ranking_skips_bad_row_and_clamps_neighbors(llm_config, bad_row):
+    from app.services.pipeline.stage2_rank import run_stage2
+
+    prescan = PreScanResult(segments=[], raw_text="test")
+    candidates = [
+        ScopedCandidate(iri_hash="R1", label="First", branch="Service", score=80),
+        ScopedCandidate(iri_hash="R2", label="Second", branch="Service", score=70),
+        ScopedCandidate(iri_hash="R3", label="Third", branch="Service", score=60),
+    ]
+    response = {"ranked": [
+        {"iri_hash": "R1", "score": -10.5},
+        bad_row,
+        {"iri_hash": "R2", "score": 150, "reasoning": "Strong match"},
+    ]}
+    mock_provider = AsyncMock()
+    mock_provider.complete = AsyncMock(return_value=json.dumps(response))
+
+    with patch("app.services.pipeline.stage2_rank.get_provider", return_value=mock_provider):
+        result = await run_stage2("test", prescan, candidates, llm_config)
+
+    assert result == [
+        RankedCandidate(iri_hash="R2", score=100, reasoning="Strong match"),
+        RankedCandidate(iri_hash="R1", score=0, reasoning=""),
+    ]
 
 
 @pytest.mark.anyio

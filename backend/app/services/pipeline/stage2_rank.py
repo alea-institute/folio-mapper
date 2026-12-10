@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 
 from app.models.llm_models import LLMConfig
@@ -31,8 +32,8 @@ def _parse_ranking_json(
 ) -> list[RankedCandidate] | None:
     """Parse LLM ranking JSON output.
 
-    Silently drops unknown iri_hash values (hallucination guard).
-    Returns None on parse failure.
+    Skips rows with invalid candidate IDs or scores.
+    Returns None when the response contains no usable ranking.
     """
     cleaned = _strip_markdown_fences(raw)
 
@@ -40,6 +41,10 @@ def _parse_ranking_json(
         data = json.loads(cleaned)
     except json.JSONDecodeError:
         logger.warning("Stage 2: Failed to parse JSON. Raw: %s", raw[:200])
+        return None
+
+    if not isinstance(data, dict):
+        logger.warning("Stage 2: Ranking response is not a JSON object.")
         return None
 
     ranked_data = data.get("ranked", [])
@@ -51,20 +56,22 @@ def _parse_ranking_json(
     for entry in ranked_data:
         if not isinstance(entry, dict):
             continue
-        iri_hash = entry.get("iri_hash", "")
-        if iri_hash not in known_hashes:
-            logger.debug("Stage 2: Dropping unknown iri_hash: %s", iri_hash)
+        iri_hash = entry.get("iri_hash")
+        if not isinstance(iri_hash, str) or iri_hash not in known_hashes:
+            logger.debug("Stage 2: Dropping invalid or unknown iri_hash: %s", iri_hash)
             continue
 
         score = entry.get("score", 0)
-        if not isinstance(score, (int, float)):
+        if isinstance(score, bool) or not isinstance(score, (int, float)):
             continue
-        score = max(0.0, min(100.0, float(score)))
+        if isinstance(score, float) and not math.isfinite(score):
+            continue
 
+        reasoning = entry.get("reasoning")
         results.append(RankedCandidate(
             iri_hash=iri_hash,
-            score=score,
-            reasoning=entry.get("reasoning", ""),
+            score=float(max(0, min(100, score))),
+            reasoning=reasoning if isinstance(reasoning, str) else "",
         ))
 
     return results if results else None
