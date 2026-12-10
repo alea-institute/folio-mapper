@@ -96,21 +96,20 @@ async def run_stage3(
     messages = build_judge_prompt(text, prescan, ranked, scoped_lookup)
     ranked_lookup = {r.iri_hash: r for r in ranked}
 
-    provider = get_provider(
-        provider_type=llm_config.provider,
-        api_key=api_key,
-        base_url=llm_config.base_url,
-        model=llm_config.model,
-    )
-
     try:
+        provider = get_provider(
+            provider_type=llm_config.provider,
+            api_key=api_key,
+            base_url=llm_config.base_url,
+            model=llm_config.model,
+        )
         raw_response = await provider.complete(
             messages=messages,
             temperature=0.1,
             max_tokens=4096,
         )
     except Exception as e:
-        logger.error("Stage 3: LLM call failed: %s", e)
+        logger.error("Stage 3: Judge provider setup or completion failed: %s", e)
         return _fallback_judging(ranked)
 
     judged = _parse_judge_json(raw_response, ranked_lookup)
