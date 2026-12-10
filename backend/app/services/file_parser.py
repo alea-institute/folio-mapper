@@ -123,11 +123,18 @@ def _decode_text(content: bytes) -> str:
 
 def _read_csv(content: bytes, delimiter: str = ",") -> list[list[str]]:
     """Read CSV/TSV content and validate each row."""
-    reader = csv.reader(io.StringIO(_decode_text(content)), delimiter=delimiter)
+    reader = csv.reader(
+        io.StringIO(_decode_text(content), newline=""), delimiter=delimiter, strict=True
+    )
     rows: list[list[str]] = []
-    for row_number, row in enumerate(reader, start=1):
-        _validate_row_dimensions(row_number, len(row))
-        rows.append(row)
+    try:
+        for row_number, row in enumerate(reader, start=1):
+            _validate_row_dimensions(row_number, len(row))
+            rows.append(row)
+    except csv.Error as exc:
+        file_type = "TSV" if delimiter == "\t" else "CSV"
+        location = f" at line {reader.line_num}" if reader.line_num else ""
+        raise ValueError(f"Invalid {file_type}{location}: {exc}.") from exc
     return rows
 
 
