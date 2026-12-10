@@ -1,3 +1,4 @@
+from codecs import BOM_UTF16_LE
 from pathlib import Path
 
 import pytest
@@ -71,6 +72,16 @@ async def test_upload_hierarchical_csv(client: AsyncClient):
     assert data["format"] == "hierarchical"
     assert data["hierarchy"] is not None
     assert len(data["hierarchy"]) == 2
+
+
+@pytest.mark.anyio
+async def test_upload_invalid_utf16(client: AsyncClient):
+    resp = await client.post(
+        "/api/parse/file",
+        files={"file": ("bad.csv", BOM_UTF16_LE + b"A", "text/csv")},
+    )
+    assert resp.status_code == 400
+    assert resp.json() == {"detail": "Unable to decode file with supported encodings"}
 
 
 @pytest.mark.anyio

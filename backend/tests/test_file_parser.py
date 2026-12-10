@@ -1,3 +1,4 @@
+from codecs import BOM_UTF16_BE, BOM_UTF16_LE
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import Mock
@@ -75,6 +76,69 @@ def test_parse_tsv():
     assert result.headers == ["Name", "Description"]
     assert result.total_items == 2
     assert result.items[0].text == "Contract Law"
+
+
+def test_parse_excel_style_utf16_tsv():
+    content = BOM_UTF16_LE + (
+        "Name\tDescription\r\nDroit civil\tContrats\r\nPénal\tInfractions\r\n"
+    ).encode("utf-16-le")
+
+    result = parse_file(content, "topics.tsv")
+
+    assert result.headers == ["Name", "Description"]
+    assert [item.text for item in result.items] == ["Droit civil", "Pénal"]
+
+
+def test_parse_utf16_be_csv():
+    content = BOM_UTF16_BE + "García\n陳".encode("utf-16-be")
+
+    result = parse_file(content, "names.csv")
+
+    assert [item.text for item in result.items] == ["García", "陳"]
+
+
+@pytest.mark.parametrize(
+    ("filename", "bom", "encoding"),
+    [
+        ("names.txt", BOM_UTF16_LE, "utf-16-le"),
+        ("names.md", BOM_UTF16_BE, "utf-16-be"),
+    ],
+)
+def test_parse_utf16_text(filename, bom, encoding):
+    content = bom + "García\n\nŁódź\n".encode(encoding)
+
+    result = parse_file(content, filename)
+
+    assert [item.text for item in result.items] == ["García", "Łódź"]
+
+
+@pytest.mark.parametrize("filename", ["names.csv", "names.txt"])
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "latin-1"])
+def test_parse_legacy_text_encodings(filename, encoding):
+    result = parse_file("García\nMüller".encode(encoding), filename)
+
+    assert [item.text for item in result.items] == ["García", "Müller"]
+
+
+@pytest.mark.parametrize("filename", ["bad.csv", "bad.txt"])
+@pytest.mark.parametrize(
+    "content",
+    [BOM_UTF16_LE + b"A", BOM_UTF16_BE + b"\xd8\x00"],
+    ids=["truncated-code-unit", "unpaired-surrogate"],
+)
+def test_parse_rejects_malformed_utf16(filename, content):
+    with pytest.raises(ValueError, match="Unable to decode file with supported encodings"):
+        parse_file(content, filename)
+
+
+def test_parse_utf16_tsv_enforces_decoded_column_limit(monkeypatch):
+    monkeypatch.setattr(file_parser, "MAX_COLUMNS", 1)
+    content = BOM_UTF16_LE + '"Civil\tLaw"\r\nPénal\tExtra\r\n'.encode("utf-16-le")
+
+    with pytest.raises(ValueError) as error:
+        parse_file(content, "topics.tsv")
+
+    assert str(error.value) == "Row 2 has too many columns (2). Maximum is 1."
 
 
 def test_parse_invalid_xlsx(invalid_xlsx: bytes):
