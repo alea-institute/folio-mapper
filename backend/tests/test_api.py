@@ -75,6 +75,25 @@ async def test_upload_hierarchical_csv(client: AsyncClient):
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("extension", "delimiter", "media_type"),
+    [("csv", ",", "text/csv"), ("tsv", "\t", "text/tab-separated-values")],
+)
+async def test_upload_unterminated_quoted_record(client, extension, delimiter, media_type):
+    content = f'Topic{delimiter}Code\n"Contract Law\nTort Law{delimiter}2\n'
+
+    resp = await client.post(
+        "/api/parse/file",
+        files={"file": (f"bad.{extension}", content.encode(), media_type)},
+    )
+
+    assert resp.status_code == 400
+    assert resp.json() == {
+        "detail": f"Invalid {extension.upper()} at line 3: unexpected end of data."
+    }
+
+
+@pytest.mark.anyio
 async def test_upload_invalid_utf16(client: AsyncClient):
     resp = await client.post(
         "/api/parse/file",

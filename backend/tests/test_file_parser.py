@@ -1,3 +1,4 @@
+import csv
 from codecs import BOM_UTF16_BE, BOM_UTF16_LE
 from io import BytesIO
 from pathlib import Path
@@ -76,6 +77,47 @@ def test_parse_tsv():
     assert result.headers == ["Name", "Description"]
     assert result.total_items == 2
     assert result.items[0].text == "Contract Law"
+
+
+@pytest.fixture(params=[("csv", ","), ("tsv", "\t")], ids=["csv", "tsv"])
+def delimited_format(request):
+    return request.param
+
+
+def test_parse_rejects_unterminated_quoted_record(delimited_format):
+    extension, delimiter = delimited_format
+    content = f'Topic{delimiter}Code\r\n"Contract Law\r\nTort Law{delimiter}2\r\n'
+
+    message = f"Invalid {extension.upper()} at line 3: unexpected end of data"
+    with pytest.raises(ValueError, match=message):
+        parse_file(content.encode(), f"topics.{extension}")
+
+
+def test_parse_reports_oversized_field_at_physical_line(delimited_format):
+    extension, delimiter = delimited_format
+    large_field = "x" * (csv.field_size_limit() + 1)
+    content = (
+        f'Topic{delimiter}Code\r\n"Contract\r\nLaw"{delimiter}1\r\n'
+        f"{large_field}{delimiter}2\r\n"
+    )
+
+    message = f"Invalid {extension.upper()} at line 4: field larger than field limit"
+    with pytest.raises(ValueError, match=message):
+        parse_file(content.encode(), f"topics.{extension}")
+
+
+@pytest.mark.parametrize("newline", ["\r\n", "\r"], ids=["crlf", "cr"])
+def test_parse_quoted_multiline_field(delimited_format, newline):
+    extension, delimiter = delimited_format
+    topic = f"Contract{delimiter}Law{newline}Agreements"
+    content = newline.join(
+        [f"Topic{delimiter}Code", f'"{topic}"{delimiter}1', f"Tort Law{delimiter}2", ""]
+    )
+
+    result = parse_file(content.encode(), f"topics.{extension}")
+
+    assert result.headers == ["Topic", "Code"]
+    assert [item.text for item in result.items] == [topic, "Tort Law"]
 
 
 def test_parse_excel_style_utf16_tsv():
