@@ -47,6 +47,53 @@ def test_parse_csv_with_header(fixtures_dir: Path):
     assert result.items[0].text == "Contract Law"
 
 
+def test_parse_csv_with_header_after_blank_rows():
+    content = b"\n , \nTopic,Code\nContract Law,1\nTort Law,2\nProperty Law,3\n"
+    result = parse_file(content, "topics.csv")
+
+    assert result.format == "flat"
+    assert result.headers == ["Topic", "Code"]
+    assert [item.text for item in result.items] == [
+        "Contract Law",
+        "Tort Law",
+        "Property Law",
+    ]
+    assert result.raw_preview == [
+        [],
+        [" ", " "],
+        ["Topic", "Code"],
+        ["Contract Law", "1"],
+        ["Tort Law", "2"],
+    ]
+
+
+@pytest.mark.parametrize("opening", [b"", b"\n"], ids=["ordinary", "padded"])
+def test_parse_hierarchical_csv_with_header_preview(opening):
+    content = opening + b"Topic,Subtopic\nCivil Law,\n,Contracts\n,Torts\n,Property\n"
+    result = parse_file(content, "topics.csv")
+
+    assert result.format == "hierarchical"
+    assert result.headers == ["Topic", "Subtopic"]
+    assert [(item.text, item.ancestry) for item in result.items] == [
+        ("Civil Law", []),
+        ("Contracts", ["Civil Law"]),
+        ("Torts", ["Civil Law"]),
+        ("Property", ["Civil Law"]),
+    ]
+    data_rows = [["Civil Law", ""], ["", "Contracts"], ["", "Torts"], ["", "Property"]]
+    assert result.raw_preview == (
+        [[], ["Topic", "Subtopic"], *data_rows[:3]] if opening else data_rows
+    )
+
+
+def test_parse_csv_with_only_blank_rows():
+    result = parse_file(b"\n , \n,\n", "topics.csv")
+
+    assert result.headers is None
+    assert result.items == []
+    assert result.raw_preview == [[], [" ", " "], ["", ""]]
+
+
 def test_parse_text_file():
     content = b"Contract Law\nTort Law\nProperty Law"
     result = parse_file(content, "items.txt")
@@ -228,6 +275,27 @@ def test_parse_xlsx_preserves_empty_active_worksheet():
     assert result.items == []
 
 
+def test_parse_xlsx_with_header_after_blank_row():
+    workbook = Workbook()
+    workbook.active.append([None, None])
+    workbook.active.append(["Topic", "Code"])
+    workbook.active.append(["Contract Law", 1])
+    workbook.active.append(["Tort Law", 2])
+    with BytesIO() as content:
+        workbook.save(content)
+        result = parse_file(content.getvalue(), "topics.xlsx")
+
+    assert result.format == "flat"
+    assert result.headers == ["Topic", "Code"]
+    assert [item.text for item in result.items] == ["Contract Law", "Tort Law"]
+    assert result.raw_preview == [
+        ["", ""],
+        ["Topic", "Code"],
+        ["Contract Law", "1"],
+        ["Tort Law", "2"],
+    ]
+
+
 def test_parse_xlsx_closes_workbook_on_iteration_error(monkeypatch):
     def broken_rows(*, values_only):
         yield ("Contract Law",)
@@ -249,6 +317,23 @@ def test_parse_xlsx_preserves_dimension_error(valid_xlsx: bytes, monkeypatch):
 
     with pytest.raises(ValueError, match=r"File has too many rows \(2\). Maximum is 1."):
         parse_file(valid_xlsx, "topics.xlsx")
+
+
+@pytest.mark.parametrize(
+    ("limit", "message"),
+    [
+        ("MAX_ROWS", "File has too many rows (2). Maximum is 1."),
+        ("MAX_COLUMNS", "Row 2 has too many columns (2). Maximum is 1."),
+    ],
+    ids=["row-limit", "column-limit"],
+)
+def test_parse_csv_dimension_error_counts_blank_opening_row(limit, message, monkeypatch):
+    monkeypatch.setattr(file_parser, limit, 1)
+
+    with pytest.raises(ValueError) as error:
+        parse_file(b"\nTopic,Code\n", "topics.csv")
+
+    assert str(error.value) == message
 
 
 @pytest.mark.parametrize("extension", ["csv", "tsv", "xlsx"])
