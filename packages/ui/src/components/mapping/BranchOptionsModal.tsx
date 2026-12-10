@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import type { BranchSortMode, BranchState } from '@folio-mapper/core';
 import { DEFAULT_BRANCH_ORDER } from '@folio-mapper/core';
 

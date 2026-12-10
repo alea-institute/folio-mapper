@@ -1,4 +1,4 @@
-import { useState, useRef, useLayoutEffect, useCallback } from 'react';
+import { useState, useRef, useLayoutEffect, useCallback, useMemo } from 'react';
 import type { HierarchyPathEntry } from '@folio-mapper/core';
 
 interface ConceptDAGProps {
@@ -24,11 +24,10 @@ export function ConceptDAG({
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
 
-  const visibleChildren = showDescendants
-    ? expanded
-      ? children
-      : children.slice(0, childrenCutoff)
-    : [];
+  const visibleChildren = useMemo(() => {
+    if (!showDescendants) return [];
+    return expanded ? children : children.slice(0, childrenCutoff);
+  }, [showDescendants, expanded, children, childrenCutoff]);
   const remaining = children.length - childrenCutoff;
 
   const handleExpand = useCallback(() => {

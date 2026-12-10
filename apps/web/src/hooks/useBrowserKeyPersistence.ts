@@ -79,13 +79,14 @@ export function useBrowserKeyPersistence(isDesktop: boolean) {
         if (isCurrent()) attempt.failed = true;
       } finally {
         attempt.pending--;
-        if (attempts.current[provider] !== attempt) return;
-        const saved = useLLMStore.getState().configs[provider].keySource === 'saved';
-        publish(provider, saved ? {} : {
-          pending: attempt.pending > 0,
-          error: !attempt.pending && attempt.failed ? SAVE_ERROR : undefined,
-        });
-        if (!attempt.pending) attempt.finish?.(saved);
+        if (attempts.current[provider] === attempt) {
+          const saved = useLLMStore.getState().configs[provider].keySource === 'saved';
+          publish(provider, saved ? {} : {
+            pending: attempt.pending > 0,
+            error: !attempt.pending && attempt.failed ? SAVE_ERROR : undefined,
+          });
+          if (!attempt.pending) attempt.finish?.(saved);
+        }
       }
     })();
     return attempt.outcome!;

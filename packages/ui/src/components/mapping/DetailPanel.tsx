@@ -63,7 +63,7 @@ function localeToFlag(locale: string): string {
   );
 }
 
-export function DetailPanel({ currentItem, selectedCandidate, onSelectForDetail, onOpenGraph }: DetailPanelProps) {
+export function DetailPanel({ selectedCandidate, onSelectForDetail }: DetailPanelProps) {
   const [detail, setDetail] = useState<ConceptDetail | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [showOptions, setShowOptions] = useState(false);
@@ -74,10 +74,11 @@ export function DetailPanel({ currentItem, selectedCandidate, onSelectForDetail,
   const [transExpanded, setTransExpanded] = useState(false);
   const defRef = useRef<HTMLParagraphElement>(null);
   const optionsRef = useRef<HTMLDivElement>(null);
+  const iriHash = selectedCandidate?.iri_hash;
 
   // Fetch extended detail when candidate changes
   useEffect(() => {
-    if (!selectedCandidate) {
+    if (iriHash === undefined) {
       setDetail(null);
       return;
     }
@@ -88,7 +89,7 @@ export function DetailPanel({ currentItem, selectedCandidate, onSelectForDetail,
     setDefExpanded(false);
     setTransExpanded(false);
 
-    fetchConceptDetail(selectedCandidate.iri_hash)
+    fetchConceptDetail(iriHash)
       .then((d) => {
         if (!cancelled) {
           setDetail(d);
@@ -104,7 +105,7 @@ export function DetailPanel({ currentItem, selectedCandidate, onSelectForDetail,
       });
 
     return () => { cancelled = true; };
-  }, [selectedCandidate?.iri_hash]);
+  }, [iriHash]);
 
   // Detect whether definition text is actually clamped
   useEffect(() => {

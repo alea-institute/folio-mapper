@@ -71,7 +71,6 @@ export function useLlamafile(): UseLlamafileResult {
     }
 
     let mounted = true;
-    let timer: ReturnType<typeof setInterval>;
 
     const poll = async () => {
       if (!mounted) return;
@@ -122,7 +121,7 @@ export function useLlamafile(): UseLlamafileResult {
 
     // Initial poll
     poll();
-    timer = setInterval(poll, POLL_INTERVAL_MS);
+    const timer = setInterval(poll, POLL_INTERVAL_MS);
 
     return () => {
       mounted = false;

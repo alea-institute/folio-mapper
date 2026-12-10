@@ -1,5 +1,5 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { encryptKeyDevice, type VaultPayload } from '@folio-mapper/core';
 import { useLLMStore } from '../store/llm-store';
 import { useBrowserKeyPersistence } from './useBrowserKeyPersistence';

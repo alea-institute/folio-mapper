@@ -1,4 +1,4 @@
-import type { ConnectionStatus, KeySource, LLMProviderConfig, LLMProviderType, ModelInfo, ProviderMeta } from '@folio-mapper/core';
+import type { ConnectionStatus, LLMProviderConfig, LLMProviderType, ModelInfo, ProviderMeta } from '@folio-mapper/core';
 import { KeySourceBadge } from './KeySourceBadge';
 
 export type KeySaveStatus = { pending?: boolean; error?: string };
@@ -197,7 +197,7 @@ export function ProviderCard({
                         </div>
                       )}
                       {/* Quiet keychain save (desktop only). Web keys auto-persist on a successful test. */}
-                      {!hasSavedKey && config.connectionStatus !== 'valid' && isDesktop && onSaveToKeychain && keySource !== 'keychain' && (
+                      {!hasSavedKey && config.connectionStatus !== 'valid' && isDesktop && onSaveToKeychain && (
                         <div className="flex items-center gap-3">
                           <button
                             onClick={() => onSaveToKeychain(meta.type)}

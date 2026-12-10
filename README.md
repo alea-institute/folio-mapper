@@ -498,12 +498,14 @@ FOLIO Mapper implements defense-in-depth security:
 
 ### Continuous integration
 
-The `Tests` workflow runs on pull requests targeting `main`, pushes to `main`, and manual dispatch. It reports independent `Vitest`, `API (pytest)`, and `Browser (Playwright)` checks with a 20-minute timeout each. A failed install, build, or test fails its job; the other jobs can still finish. Desktop packaging remains a separate workflow.
+The `Tests` workflow runs on pull requests targeting `main`, pushes to `main`, and manual dispatch. It reports independent `Vitest`, `API (pytest)`, `Browser (Playwright)`, `Lint (ESLint)`, and `Typecheck (TypeScript)` checks with a 20-minute timeout each. A failed install, build, or test fails its job; the other jobs can still finish. Desktop packaging remains a separate workflow.
 
-CI uses Node 22, pnpm 10.34.9, Python 3.12, and uv 0.9.22. All three jobs install from the committed lockfiles with setup-action caching disabled. From the repository root, reproduce the checks with:
+CI uses Node 22, pnpm 10.34.9, Python 3.12, and uv 0.9.22. Each job installs from its committed lockfile with setup-action caching disabled. From the repository root, reproduce the checks with:
 
 ```bash
 pnpm install --frozen-lockfile
+pnpm lint
+pnpm typecheck
 pnpm test
 pnpm exec playwright install --with-deps chromium
 PLAYWRIGHT_HTML_OPEN=never pnpm test:browser --reporter=list,html
@@ -512,6 +514,8 @@ cd backend
 uv sync --locked --extra dev --python 3.12
 .venv/bin/python -m pytest tests/ -v -ra
 ```
+
+`pnpm lint` checks TypeScript and TSX source under `apps/*/src` and `packages/*/src`. `pnpm typecheck` checks the web and desktop apps, core and UI packages, and the browser tests without emitting files.
 
 The workflow's Python setup step selects 3.12, so its sync command does not need `--python`. On Windows, use `.venv\Scripts\python.exe` in place of `.venv/bin/python`.
 

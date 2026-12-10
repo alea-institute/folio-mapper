@@ -12,8 +12,10 @@ export function ExportDetailPanel({ concept }: ExportDetailPanelProps) {
   const [detail, setDetail] = useState<ConceptDetail | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
+  const iriHash = concept?.iri_hash;
+
   useEffect(() => {
-    if (!concept) {
+    if (iriHash === undefined) {
       setDetail(null);
       return;
     }
@@ -22,7 +24,7 @@ export function ExportDetailPanel({ concept }: ExportDetailPanelProps) {
     setIsLoading(true);
     setDetail(null);
 
-    fetchConceptDetail(concept.iri_hash)
+    fetchConceptDetail(iriHash)
       .then((d) => {
         if (!cancelled) setDetail(d);
       })
@@ -34,7 +36,7 @@ export function ExportDetailPanel({ concept }: ExportDetailPanelProps) {
       });
 
     return () => { cancelled = true; };
-  }, [concept?.iri_hash]);
+  }, [iriHash]);
 
   if (!concept) {
     return (

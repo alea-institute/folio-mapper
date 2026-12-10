@@ -43,6 +43,9 @@ FOLIO (Federated Open Legal Information Ontology) is maintained by the **ALEA In
 | zustand | MIT | State management |
 | vite | MIT | Build tooling |
 | tailwindcss | MIT | Styling |
+| @eslint/js | MIT | ESLint recommended JavaScript rules |
+| typescript-eslint | MIT | TypeScript parser and lint rules |
+| eslint-plugin-react-hooks | MIT | React Hooks lint rules |
 | electron *(desktop app)* | MIT | Desktop shell |
 | electron-log *(desktop app)* | MIT | Desktop logging |
 

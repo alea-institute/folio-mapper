@@ -26,7 +26,7 @@ interface EntityGraphProps {
 const nodeTypes = { concept: ConceptNode };
 const edgeTypes = { hierarchy: HierarchyEdge };
 
-export function EntityGraph({ iriHash, label, onNavigateToConcept }: EntityGraphProps) {
+export function EntityGraph({ iriHash, onNavigateToConcept }: EntityGraphProps) {
   const [graphData, setGraphData] = useState<EntityGraphResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
