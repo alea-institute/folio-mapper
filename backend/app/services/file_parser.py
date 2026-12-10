@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
+from codecs import BOM_UTF16_BE, BOM_UTF16_LE
 from contextlib import closing
 from pathlib import Path
 from zipfile import BadZipFile
@@ -106,20 +107,28 @@ def _validate_row_dimensions(row_number: int, column_count: int) -> None:
         )
 
 
-def _read_csv(content: bytes, delimiter: str = ",") -> list[list[str]]:
-    """Read CSV/TSV content with encoding fallback."""
-    for encoding in ("utf-8-sig", "latin-1"):
+def _decode_text(content: bytes) -> str:
+    """Honor a UTF-16 BOM before trying the legacy text encodings."""
+    if content.startswith((BOM_UTF16_LE, BOM_UTF16_BE)):
         try:
-            text = content.decode(encoding)
-            reader = csv.reader(io.StringIO(text), delimiter=delimiter)
-            rows: list[list[str]] = []
-            for row_number, row in enumerate(reader, start=1):
-                _validate_row_dimensions(row_number, len(row))
-                rows.append(row)
-            return rows
-        except UnicodeDecodeError:
-            continue
-    raise ValueError("Unable to decode file with supported encodings")
+            return content.decode("utf-16")
+        except UnicodeDecodeError as exc:
+            raise ValueError("Unable to decode file with supported encodings") from exc
+
+    try:
+        return content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return content.decode("latin-1")
+
+
+def _read_csv(content: bytes, delimiter: str = ",") -> list[list[str]]:
+    """Read CSV/TSV content and validate each row."""
+    reader = csv.reader(io.StringIO(_decode_text(content)), delimiter=delimiter)
+    rows: list[list[str]] = []
+    for row_number, row in enumerate(reader, start=1):
+        _validate_row_dimensions(row_number, len(row))
+        rows.append(row)
+    return rows
 
 
 def _read_excel(content: bytes) -> list[list[str]]:
@@ -156,13 +165,7 @@ def _read_excel(content: bytes) -> list[list[str]]:
 
 def _read_text(content: bytes) -> list[list[str]]:
     """Read a plain text file as single-column rows."""
-    for encoding in ("utf-8-sig", "latin-1"):
-        try:
-            text = content.decode(encoding)
-            return [[line] for line in text.splitlines() if line.strip()]
-        except UnicodeDecodeError:
-            continue
-    raise ValueError("Unable to decode file with supported encodings")
+    return [[line] for line in _decode_text(content).splitlines() if line.strip()]
 
 
 def parse_file(content: bytes, filename: str) -> ParseResult:
