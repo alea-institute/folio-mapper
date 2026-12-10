@@ -37,7 +37,7 @@ def _strip_markdown_fences(text: str) -> str:
 def _parse_prescan_json(raw: str, original_text: str) -> PreScanResult:
     """Parse LLM JSON output into PreScanResult with validation.
 
-    Falls back to a single segment with full text on parse failure.
+    Falls back to a single segment with full text when no usable segments remain.
     """
     cleaned = _strip_markdown_fences(raw)
 
@@ -45,6 +45,10 @@ def _parse_prescan_json(raw: str, original_text: str) -> PreScanResult:
         data = json.loads(cleaned)
     except json.JSONDecodeError:
         logger.warning("Stage 0: Failed to parse JSON, using fallback. Raw: %s", raw[:200])
+        return _fallback_result(original_text)
+
+    if not isinstance(data, dict):
+        logger.warning("Stage 0: Response is not a JSON object, using fallback.")
         return _fallback_result(original_text)
 
     segments_data = data.get("segments", [])
@@ -56,7 +60,10 @@ def _parse_prescan_json(raw: str, original_text: str) -> PreScanResult:
     for seg in segments_data:
         if not isinstance(seg, dict):
             continue
-        text = seg.get("text", "").strip()
+        text = seg.get("text")
+        if not isinstance(text, str):
+            continue
+        text = text.strip()
         if not text:
             continue
 
@@ -64,7 +71,7 @@ def _parse_prescan_json(raw: str, original_text: str) -> PreScanResult:
         raw_branches = seg.get("branches", [])
         if not isinstance(raw_branches, list):
             raw_branches = []
-        valid_branches = [b for b in raw_branches if b in _VALID_BRANCHES]
+        valid_branches = [b for b in raw_branches if isinstance(b, str) and b in _VALID_BRANCHES]
 
         # Extract synonyms
         raw_synonyms = seg.get("synonyms", [])
@@ -72,10 +79,11 @@ def _parse_prescan_json(raw: str, original_text: str) -> PreScanResult:
             raw_synonyms = []
         synonyms = [s.strip() for s in raw_synonyms if isinstance(s, str) and s.strip()]
 
+        reasoning = seg.get("reasoning")
         segments.append(PreScanSegment(
             text=text,
             branches=valid_branches,
-            reasoning=seg.get("reasoning", ""),
+            reasoning=reasoning if isinstance(reasoning, str) else "",
             synonyms=synonyms,
         ))
 

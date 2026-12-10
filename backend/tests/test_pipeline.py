@@ -240,6 +240,57 @@ def test_parse_prescan_json_with_fences():
     assert result.segments[0].branches == ["Service"]
 
 
+@pytest.fixture(params=[
+    pytest.param(([], []), id="top-level-list"),
+    pytest.param(({"segments": "invalid"}, []), id="non-list-segments"),
+    pytest.param((
+        {"segments": [None, {}, {"text": None}, {"text": 42}, {"text": "  "}]},
+        [],
+    ), id="no-usable-segments"),
+    pytest.param((
+        {
+            "segments": [
+                False,
+                {
+                    "text": "  Agency  ",
+                    "branches": ["Actor / Player", [], {}, "Made Up Branch"],
+                    "synonyms": ["  regulator  ", None, {}, "  "],
+                    "reasoning": "Government body",
+                },
+                {"text": ["invalid"]},
+                {"text": "investigation", "branches": ["Service"]},
+            ],
+        },
+        [
+            PreScanSegment(
+                text="Agency", branches=["Actor / Player"],
+                synonyms=["regulator"], reasoning="Government body",
+            ),
+            PreScanSegment(text="investigation", branches=["Service"]),
+        ],
+    ), id="mixed-segments"),
+    pytest.param((
+        {"segments": [{
+            "text": "Agency", "branches": "Actor / Player",
+            "synonyms": {"name": "regulator"}, "reasoning": {"why": "Government body"},
+        }]},
+        [PreScanSegment(text="Agency")],
+    ), id="invalid-optional-fields"),
+])
+def malformed_prescan_case(request):
+    payload, expected_segments = request.param
+    original_text = "  Agency investigation  "
+    return json.dumps(payload), PreScanResult(
+        segments=expected_segments or [PreScanSegment(text=original_text, reasoning="fallback")],
+        raw_text=original_text,
+    )
+
+
+def test_parse_prescan_json_malformed_response(malformed_prescan_case):
+    raw, expected = malformed_prescan_case
+    assert _parse_prescan_json(raw, expected.raw_text) == expected
+
+
 # --- Stage 2 JSON parsing tests ---
 
 
@@ -433,6 +484,21 @@ async def test_stage0_fallback_on_llm_failure(llm_config):
     assert len(result.segments) == 1
     assert result.segments[0].text == "test input"
     assert result.segments[0].branches == []
+
+
+@pytest.mark.anyio
+async def test_stage0_recovers_from_malformed_completion(llm_config, malformed_prescan_case):
+    from app.services.pipeline.stage0_prescan import run_stage0
+
+    raw, expected = malformed_prescan_case
+    mock_provider = AsyncMock()
+    mock_provider.complete.return_value = raw
+
+    with patch("app.services.pipeline.stage0_prescan.get_provider", return_value=mock_provider):
+        result = await run_stage0(expected.raw_text, llm_config)
+
+    mock_provider.complete.assert_awaited_once()
+    assert result == expected
 
 
 # --- Stage 2 integration test (mocked LLM) ---
