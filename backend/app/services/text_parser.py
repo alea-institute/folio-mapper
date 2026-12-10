@@ -55,6 +55,29 @@ def _expand_multi_value_rows(rows: list[list[str]]) -> list[list[str]]:
     return expanded
 
 
+def _split_markdown_row(line: str) -> list[str]:
+    """Split a stripped Markdown row at unescaped pipes and trim its cells."""
+    cells: list[str] = []
+    cell: list[str] = []
+    escaped = False
+
+    for char in line.removeprefix("|"):
+        if char == "|":
+            if escaped:
+                cell[-1] = "|"
+            else:
+                cells.append("".join(cell).strip())
+                cell.clear()
+        else:
+            cell.append(char)
+        escaped = char == "\\" and not escaped
+
+    # An unescaped closing pipe has already finished its cell.
+    if cell or not line.endswith("|"):
+        cells.append("".join(cell).strip())
+    return cells
+
+
 def _parse_markdown_table(lines: list[str]) -> list[list[str]]:
     """Parse markdown table lines into rows of cells."""
     separator_pattern = re.compile(r"^[\s|:\-]+$")
@@ -68,14 +91,7 @@ def _parse_markdown_table(lines: list[str]) -> list[list[str]]:
             continue
         if "|" not in stripped:
             continue
-        # Split on pipe, strip outer empty cells from leading/trailing pipes
-        cells = stripped.split("|")
-        # Remove first and last if empty (from leading/trailing |)
-        if cells and not cells[0].strip():
-            cells = cells[1:]
-        if cells and not cells[-1].strip():
-            cells = cells[:-1]
-        rows.append([cell.strip() for cell in cells])
+        rows.append(_split_markdown_row(stripped))
     return rows
 
 
