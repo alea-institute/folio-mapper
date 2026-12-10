@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import csv
 import io
+from contextlib import closing
 from pathlib import Path
+from zipfile import BadZipFile
+from zlib import error as ZlibError
 
 from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
 
 from app.models.parse_models import ParseItem, ParseResult
 from app.services.hierarchy_detector import (
@@ -113,15 +117,33 @@ def _read_csv(content: bytes, delimiter: str = ",") -> list[list[str]]:
 
 
 def _read_excel(content: bytes) -> list[list[str]]:
-    """Read the first sheet of an Excel file."""
-    wb = load_workbook(filename=io.BytesIO(content), read_only=True, data_only=True)
-    ws = wb.active
-    if ws is None:
-        return []
-    rows: list[list[str]] = []
-    for row in ws.iter_rows(values_only=True):
-        rows.append([str(cell) if cell is not None else "" for cell in row])
-    wb.close()
+    """Read the active sheet of an Excel file."""
+    try:
+        with io.BytesIO(content) as source, closing(
+            load_workbook(filename=source, read_only=True, data_only=True)
+        ) as workbook:
+            sheet = workbook.active
+            if sheet is None:
+                return []
+            rows = [
+                [str(cell) if cell is not None else "" for cell in row]
+                for row in sheet.iter_rows(values_only=True)
+            ]
+    except (
+        BadZipFile,
+        ZlibError,
+        InvalidFileException,
+        OSError,
+        KeyError,
+        IndexError,
+        SyntaxError,  # XML parse errors from both lxml and ElementTree.
+        TypeError,
+        ValueError,
+    ) as exc:
+        raise ValueError(
+            "Invalid Excel workbook. Save a new .xlsx copy and try again."
+        ) from exc
+
     _validate_dimensions(rows)
     return rows
 
