@@ -7,6 +7,7 @@ from xml.etree.ElementTree import ParseError
 
 import pytest
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, Reference
 
 from app.services import file_parser
 from app.services.file_parser import parse_file
@@ -186,6 +187,45 @@ def test_parse_utf16_tsv_enforces_decoded_column_limit(monkeypatch):
 def test_parse_invalid_xlsx(invalid_xlsx: bytes):
     with pytest.raises(ValueError, match=r"Invalid Excel workbook.*\.xlsx"):
         parse_file(invalid_xlsx, "bad.xlsx")
+
+
+def test_parse_xlsx_rejects_active_chartsheet():
+    workbook = Workbook()
+    workbook.active.append(["Other worksheet", 0])
+    worksheet = workbook.create_sheet("Topics")
+    worksheet.append(["Contract Law", 1])
+    worksheet.append(["Tort Law", 2])
+    chart = BarChart()
+    chart.add_data(Reference(worksheet, min_col=2, min_row=1, max_row=2))
+    chartsheet = workbook.create_chartsheet("Chart")
+    chartsheet.add_chart(chart)
+    workbook.active = chartsheet
+
+    with BytesIO() as content:
+        workbook.save(content)
+        with pytest.raises(ValueError, match="Activate a worksheet"):
+            parse_file(content.getvalue(), "topics.xlsx")
+
+    workbook.active = worksheet
+    with BytesIO() as content:
+        workbook.save(content)
+        result = parse_file(content.getvalue(), "topics.xlsx")
+
+    assert result.raw_preview == [["Contract Law", "1"], ["Tort Law", "2"]]
+    assert [item.text for item in result.items] == ["Contract Law", "Tort Law"]
+
+
+def test_parse_xlsx_preserves_empty_active_worksheet():
+    workbook = Workbook()
+    workbook.active.append(["Other worksheet"])
+    workbook.active = workbook.create_sheet("Empty")
+
+    with BytesIO() as content:
+        workbook.save(content)
+        result = parse_file(content.getvalue(), "topics.xlsx")
+
+    assert result.total_items == 0
+    assert result.items == []
 
 
 def test_parse_xlsx_closes_workbook_on_iteration_error(monkeypatch):
