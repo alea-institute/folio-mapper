@@ -91,15 +91,19 @@ def parse_tabular(
     )
 
 
-def _validate_dimensions(rows: list[list[str]]) -> None:
-    """Enforce row and column limits."""
-    if len(rows) > MAX_ROWS:
-        raise ValueError(f"File has too many rows ({len(rows):,}). Maximum is {MAX_ROWS:,}.")
-    for i, row in enumerate(rows):
-        if len(row) > MAX_COLUMNS:
-            raise ValueError(
-                f"Row {i + 1} has too many columns ({len(row)}). Maximum is {MAX_COLUMNS}."
-            )
+class _DimensionError(ValueError):
+    """A tabular upload exceeded the configured dimensions."""
+
+
+def _validate_row_dimensions(row_number: int, column_count: int) -> None:
+    if row_number > MAX_ROWS:
+        raise _DimensionError(
+            f"File has too many rows ({row_number:,}). Maximum is {MAX_ROWS:,}."
+        )
+    if column_count > MAX_COLUMNS:
+        raise _DimensionError(
+            f"Row {row_number} has too many columns ({column_count}). Maximum is {MAX_COLUMNS}."
+        )
 
 
 def _read_csv(content: bytes, delimiter: str = ",") -> list[list[str]]:
@@ -108,8 +112,10 @@ def _read_csv(content: bytes, delimiter: str = ",") -> list[list[str]]:
         try:
             text = content.decode(encoding)
             reader = csv.reader(io.StringIO(text), delimiter=delimiter)
-            rows = [row for row in reader]
-            _validate_dimensions(rows)
+            rows: list[list[str]] = []
+            for row_number, row in enumerate(reader, start=1):
+                _validate_row_dimensions(row_number, len(row))
+                rows.append(row)
             return rows
         except UnicodeDecodeError:
             continue
@@ -125,10 +131,13 @@ def _read_excel(content: bytes) -> list[list[str]]:
             sheet = workbook.active
             if sheet is None:
                 return []
-            rows = [
-                [str(cell) if cell is not None else "" for cell in row]
-                for row in sheet.iter_rows(values_only=True)
-            ]
+            rows: list[list[str]] = []
+            for row_number, row in enumerate(sheet.iter_rows(values_only=True), start=1):
+                _validate_row_dimensions(row_number, len(row))
+                rows.append([str(cell) if cell is not None else "" for cell in row])
+            return rows
+    except _DimensionError:
+        raise
     except (
         BadZipFile,
         ZlibError,
@@ -143,9 +152,6 @@ def _read_excel(content: bytes) -> list[list[str]]:
         raise ValueError(
             "Invalid Excel workbook. Save a new .xlsx copy and try again."
         ) from exc
-
-    _validate_dimensions(rows)
-    return rows
 
 
 def _read_text(content: bytes) -> list[list[str]]:
