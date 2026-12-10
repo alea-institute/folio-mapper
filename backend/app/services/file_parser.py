@@ -54,9 +54,9 @@ def detect_headers(rows: list[list[str]]) -> tuple[list[str] | None, list[list[s
 
 
 def parse_tabular(
-    rows: list[list[str]], filename: str | None = None
+    rows: list[list[str]], filename: str | None = None, *, infer_headers: bool = True
 ) -> ParseResult:
-    """Process tabular data: detect headers, check for hierarchy, extract items."""
+    """Extract tabular items, inferring headers when the caller requests it."""
     if not rows:
         return ParseResult(
             format="flat",
@@ -66,13 +66,14 @@ def parse_tabular(
         )
 
     first_meaningful_row = 0
-    for row in rows:
-        if any(cell.strip() for cell in row):
-            break
-        first_meaningful_row += 1
-
-    detection_rows = rows[first_meaningful_row:] if first_meaningful_row else rows
-    headers, data_rows = detect_headers(detection_rows)
+    headers, data_rows = None, rows
+    if infer_headers:
+        for row in rows:
+            if any(cell.strip() for cell in row):
+                break
+            first_meaningful_row += 1
+        detection_rows = rows[first_meaningful_row:] if first_meaningful_row else rows
+        headers, data_rows = detect_headers(detection_rows)
 
     if detect_hierarchy(data_rows):
         result = parse_hierarchical(data_rows, headers=headers, filename=filename)

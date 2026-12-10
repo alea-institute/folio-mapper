@@ -7,19 +7,16 @@ from app.services.file_parser import parse_tabular
 from app.services.hierarchy_detector import detect_hierarchy, parse_hierarchical
 
 
+_MARKDOWN_SEPARATOR = re.compile(r"^[\s|:\-]+$")
+
+
 def _has_tabs(lines: list[str]) -> bool:
     """Return True if any non-blank line contains a tab character."""
     return any("\t" in line for line in lines if line.strip())
 
 
-def _is_markdown_table(lines: list[str]) -> bool:
-    """Return True if the text looks like a markdown table with a separator row."""
-    pipe_lines = [line for line in lines if "|" in line and line.strip()]
-    if len(pipe_lines) < 2:
-        return False
-    # Check for separator row: only |, -, :, spaces
-    separator_pattern = re.compile(r"^[\s|:\-]+$")
-    return any(separator_pattern.match(line) and "-" in line for line in pipe_lines)
+def _is_markdown_separator(line: str) -> bool:
+    return "-" in line and _MARKDOWN_SEPARATOR.fullmatch(line) is not None
 
 
 def _parse_tab_delimited(lines: list[str]) -> list[list[str]]:
@@ -78,21 +75,32 @@ def _split_markdown_row(line: str) -> list[str]:
     return cells
 
 
-def _parse_markdown_table(lines: list[str]) -> list[list[str]]:
-    """Parse markdown table lines into rows of cells."""
-    separator_pattern = re.compile(r"^[\s|:\-]+$")
+def _parse_markdown_table(
+    lines: list[str],
+) -> tuple[list[str] | None, list[list[str]]]:
+    """Split a Markdown table into its explicit header and data rows."""
+    separator_index = next(
+        (
+            index
+            for index, line in enumerate(lines)
+            if "|" in line and _is_markdown_separator(line)
+        ),
+        None,
+    )
+    if separator_index is None:
+        return None, []
+
+    headers = None
     rows: list[list[str]] = []
-    for line in lines:
-        stripped = line.strip()
-        if not stripped:
+    for index, line in enumerate(lines):
+        if "|" not in line or _is_markdown_separator(line):
             continue
-        # Skip separator rows
-        if separator_pattern.match(stripped) and "-" in stripped:
-            continue
-        if "|" not in stripped:
-            continue
-        rows.append(_split_markdown_row(stripped))
-    return rows
+        cells = _split_markdown_row(line.strip())
+        if index == separator_index - 1:
+            headers = cells
+        else:
+            rows.append(cells)
+    return headers, rows
 
 
 def parse_text(text: str) -> ParseResult:
@@ -125,13 +133,17 @@ def parse_text(text: str) -> ParseResult:
             return parse_tabular(rows)
 
     # Markdown table detection
-    if _is_markdown_table(non_blank):
-        rows = _parse_markdown_table(lines)
-        if rows:
-            if detect_hierarchy(rows):
-                expanded = _expand_multi_value_rows(rows)
-                return parse_hierarchical(expanded)
-            return parse_tabular(rows)
+    headers, rows = _parse_markdown_table(lines)
+    if headers is not None or rows:
+        if detect_hierarchy(rows):
+            rows = _expand_multi_value_rows(rows)
+            result = parse_hierarchical(rows)
+        else:
+            result = parse_tabular(rows, infer_headers=False)
+        if headers is not None:
+            result.headers = headers
+            result.raw_preview = [headers, *rows[:4]]
+        return result
 
     # Plain text fallback
     stripped = [line.strip() for line in lines if line.strip()]
