@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 import demoPI from '../exemplar/demos/personal-injury.demo.json';
 import demoSoloCriminal from '../exemplar/demos/solo-criminal.demo.json';
 import demoFamilyLaw from '../exemplar/demos/family-law.demo.json';
@@ -23,7 +23,7 @@ import { useMappingStore } from '../store/mapping-store';
  * Table is parametrized — per-area plans add one import + one row each.
  */
 describe('demo mode network invariant', () => {
-  let fetchSpy: ReturnType<typeof vi.spyOn>;
+  let fetchSpy: MockInstance<typeof fetch>;
 
   beforeEach(() => {
     useInputStore.getState().reset();

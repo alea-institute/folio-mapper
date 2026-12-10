@@ -20,7 +20,6 @@ import {
   BranchOptionsPanel,
   SyntheticDataPanel,
   SessionPickerModal,
-  ExportModal,
   ExportView,
   SuggestionEditModal,
   SubmissionModal,
@@ -420,8 +419,8 @@ export function App() {
 
   // Trigger mandatory fallback when a branch is set to mandatory and has no candidates
   const fallbackInFlight = useRef<Set<string>>(new Set());
+  const { mappingResponse, currentItemIndex, branchStates } = mappingState;
   useEffect(() => {
-    const { mappingResponse, currentItemIndex, branchStates } = mappingState;
     if (!mappingResponse || screen !== 'mapping') return;
 
     const currentItem = mappingResponse.items[currentItemIndex];
@@ -457,9 +456,9 @@ export function App() {
       }
     });
   }, [
-    mappingState.mappingResponse,
-    mappingState.currentItemIndex,
-    mappingState.branchStates,
+    mappingResponse,
+    currentItemIndex,
+    branchStates,
     screen,
     llmState.activeProvider,
     llmState.configs,

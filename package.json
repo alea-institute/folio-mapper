@@ -9,8 +9,9 @@
     "test": "pnpm --filter './packages/*' test && pnpm --filter @folio-mapper/web test",
     "test:api": "cd backend && .venv/bin/python -m pytest tests/ -v",
     "test:browser": "pnpm build && playwright test",
+    "typecheck": "pnpm -r --stream --if-present run typecheck && pnpm typecheck:browser",
     "typecheck:browser": "tsc --project tests/browser/tsconfig.json",
-    "lint": "eslint 'packages/*/src/**/*.{ts,tsx}' 'apps/*/src/**/*.{ts,tsx}'",
+    "lint": "eslint --max-warnings 0 \"packages/*/src/**/*.{ts,tsx}\" \"apps/*/src/**/*.{ts,tsx}\"",
     "format": "prettier --write '**/*.{ts,tsx,json,css,md}'",
     "dev:desktop": "concurrently \"pnpm dev:api\" \"pnpm dev:web\" \"cd apps/desktop && npx tsc && ELECTRON_DISABLE_SANDBOX=1 npx electron dist/main.js --dev\"",
     "build:desktop": "bash scripts/build-desktop.sh"
@@ -22,11 +23,14 @@
     ]
   },
   "devDependencies": {
+    "@eslint/js": "9.39.2",
     "@playwright/test": "1.64.1",
     "@types/node": "25.2.3",
     "concurrently": "^9.1.0",
     "eslint": "^9.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
     "prettier": "^3.4.0",
-    "typescript": "^5.7.0"
+    "typescript": "^5.7.0",
+    "typescript-eslint": "8.72.1"
   }
 }

@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import type { ConnectionStatus, LLMProviderConfig, LLMProviderType, LlamafileStatus as LlamafileStatusType, ModelInfo, ModelProbeResult, ModelStatus } from '@folio-mapper/core';
+import type { ConnectionStatus, ConnectionTestResponse, LLMProviderConfig, LLMProviderType, LlamafileStatus as LlamafileStatusType, ModelInfo, ModelProbeResult, ModelStatus } from '@folio-mapper/core';
 import { CLOUD_PROVIDERS, LOCAL_PROVIDERS, MODEL_SPECIFIC_REASONS, PROVIDER_META } from '@folio-mapper/core';
 import { ProviderCard, type KeySaveStatus } from './ProviderCard';
 import { LlamafileStatus } from './LlamafileStatus';
@@ -31,7 +31,7 @@ interface LLMSettingsProps {
     apiKey?: string,
     baseUrl?: string,
     model?: string,
-  ) => Promise<{ success: boolean; message: string }>;
+  ) => Promise<Pick<ConnectionTestResponse, 'success' | 'message' | 'reason'>>;
   fetchModels: (
     provider: LLMProviderType,
     apiKey?: string,
@@ -114,6 +114,12 @@ export function LLMSettings({
     }
   }, [activeProvider]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const closeModal = useCallback(() => {
+    setShowUnsavedKeyPrompt(false);
+    setSaveError(null);
+    onClose();
+  }, [onClose]);
+
   // Escape key closes modal
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -121,7 +127,7 @@ export function LLMSettings({
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isSaving, onClose]);
+  }, [isSaving, closeModal]);
 
   useEffect(() => {
     fetch('/api/llm/pricing')
@@ -202,12 +208,6 @@ export function LLMSettings({
     },
     [configs, fetchModels, onModelsLoaded],
   );
-
-  const closeModal = useCallback(() => {
-    setShowUnsavedKeyPrompt(false);
-    setSaveError(null);
-    onClose();
-  }, [onClose]);
 
   const handleSaveAndClose = useCallback(async () => {
     const config = configs[activeProvider];

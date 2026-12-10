@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 import { getDemoPayload, DEMO_AVAILABLE_SLUGS } from '../exemplar/demos';
 import { loadSessionFromObject } from '../hooks/useSession';
 import { useInputStore } from '../store/input-store';
@@ -36,7 +36,7 @@ const SLUGS = [
 ] as const;
 
 describe('demo mode end-to-end load (all registered areas)', () => {
-  let fetchSpy: ReturnType<typeof vi.spyOn>;
+  let fetchSpy: MockInstance<typeof fetch>;
 
   beforeEach(() => {
     useInputStore.getState().reset();

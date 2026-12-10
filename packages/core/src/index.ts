@@ -2,6 +2,7 @@ export * from './input/types';
 export * from './input/api-client';
 export * from './folio/types';
 export * from './folio/api-client';
+export type { EntityGraphResponse } from './folio/graph-types';
 export * from './folio/branch-colors';
 export * from './folio/branch-order';
 export * from './mapping/types';

@@ -730,7 +730,7 @@ export const useMappingStore = create<MappingState>()(
       merge: (persisted, current) => {
         const p = persisted as Partial<MappingState> | undefined;
         if (!p) return current;
-        // Strip legacy 'threshold' field from old localStorage data
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Omit the legacy threshold from restored state.
         const { threshold: _legacyThreshold, ...cleanPersisted } = p as Record<string, unknown>;
         return {
           ...current,

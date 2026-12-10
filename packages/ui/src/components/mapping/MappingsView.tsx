@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, Suspense, lazy } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo, Suspense, lazy } from 'react';
 import type {
   MappingResponse,
   BranchState,
@@ -299,9 +299,10 @@ export function MappingsView({
   const svgRef = useRef<SVGSVGElement>(null);
 
   // All mapped concepts for selected input item
-  const selectedConcepts = selectedItemIndex !== null
-    ? collectMappedConcepts(selectedItemIndex, mappingResponse, selections)
-    : [];
+  const selectedConcepts = useMemo(
+    () => selectedItemIndex === null ? [] : collectMappedConcepts(selectedItemIndex, mappingResponse, selections),
+    [selectedItemIndex, mappingResponse, selections],
+  );
   const branchGroups = groupByBranch(selectedConcepts);
 
   // Select a concept for detail — works for both mapped and structural nodes
@@ -330,7 +331,7 @@ export function MappingsView({
   useEffect(() => {
     if (selectedItemIndex !== null) return;
     // Find the first leaf node (with an item_index)
-    const findFirstLeaf = (nodes: { item_index: number | null; children: any[] }[]): number | null => {
+    const findFirstLeaf = (nodes: InputHierarchyNode[]): number | null => {
       for (const node of nodes) {
         if (node.item_index !== null) return node.item_index;
         if (node.children?.length) {
@@ -340,7 +341,7 @@ export function MappingsView({
       }
       return null;
     };
-    const firstIndex = findFirstLeaf(inputHierarchy);
+    const firstIndex = findFirstLeaf(inputHierarchy ?? []);
     if (firstIndex !== null) {
       setSelectedItemIndex(firstIndex);
     }
@@ -353,6 +354,7 @@ export function MappingsView({
       setSelectedConceptIri(first.iri_hash);
       setDetailConcept(first as FolioCandidate);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only auto-select when the item or candidate count changes.
   }, [selectedItemIndex, selectedConcepts.length]);
 
   // Current item for DetailPanel

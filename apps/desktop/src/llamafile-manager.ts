@@ -567,7 +567,7 @@ export class LlamafileManager {
             res.on("end", () => {
               try {
                 resolve(JSON.parse(body));
-              } catch (e) {
+              } catch {
                 reject(new Error(`Invalid JSON from ${requestUrl}`));
               }
             });
