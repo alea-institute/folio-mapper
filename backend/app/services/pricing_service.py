@@ -1,6 +1,7 @@
 """Dynamic model pricing via LiteLLM's public pricing database."""
 
 import logging
+import math
 import time
 
 import httpx
@@ -42,20 +43,28 @@ async def fetch_pricing() -> tuple[dict[str, float], float]:
         logger.warning("Failed to fetch LiteLLM pricing data", exc_info=True)
         return _cache, _cache_fetched_at  # stale cache or empty
 
+    if not isinstance(raw, dict):
+        logger.warning("LiteLLM pricing catalog must be a JSON object")
+        return _cache, _cache_fetched_at
+
     prices: dict[str, float] = {}
     for model_id, info in raw.items():
         if not isinstance(info, dict):
             continue
         input_cost = info.get("input_cost_per_token")
         output_cost = info.get("output_cost_per_token")
-        if input_cost is None or output_cost is None:
+        if isinstance(input_cost, bool) or isinstance(output_cost, bool):
             continue
         try:
-            cost_per_node = (
-                float(input_cost) * INPUT_TOKENS_PER_NODE
-                + float(output_cost) * OUTPUT_TOKENS_PER_NODE
-            )
-        except (ValueError, TypeError):
+            input_rate = float(input_cost)
+            output_rate = float(output_cost)
+        except (ValueError, TypeError, OverflowError):
+            continue
+        if not all(math.isfinite(rate) and rate >= 0 for rate in (input_rate, output_rate)):
+            continue
+
+        cost_per_node = input_rate * INPUT_TOKENS_PER_NODE + output_rate * OUTPUT_TOKENS_PER_NODE
+        if not math.isfinite(cost_per_node):
             continue
         prices[model_id] = cost_per_node
 
@@ -65,7 +74,11 @@ async def fetch_pricing() -> tuple[dict[str, float], float]:
             if short not in prices:
                 prices[short] = cost_per_node
 
-    _cache = prices
-    _cache_fetched_at = time.time()
+    if not prices:
+        logger.warning("LiteLLM pricing catalog contained no usable prices")
+        return _cache, _cache_fetched_at
+
+    fetched_at = time.time()
+    _cache, _cache_fetched_at = prices, fetched_at
     logger.info("Loaded pricing for %d models", len(prices))
-    return prices, _cache_fetched_at
+    return prices, fetched_at
