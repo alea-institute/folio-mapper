@@ -9,6 +9,7 @@ from zipfile import BadZipFile
 from zlib import error as ZlibError
 
 from openpyxl import load_workbook
+from openpyxl.chartsheet import Chartsheet
 from openpyxl.utils.exceptions import InvalidFileException
 
 from app.models.parse_models import ParseItem, ParseResult
@@ -96,6 +97,10 @@ class _DimensionError(ValueError):
     """A tabular upload exceeded the configured dimensions."""
 
 
+class _ActiveChartsheetError(ValueError):
+    """The workbook opened on a chartsheet."""
+
+
 def _validate_row_dimensions(row_number: int, column_count: int) -> None:
     if row_number > MAX_ROWS:
         raise _DimensionError(
@@ -139,7 +144,7 @@ def _read_csv(content: bytes, delimiter: str = ",") -> list[list[str]]:
 
 
 def _read_excel(content: bytes) -> list[list[str]]:
-    """Read the active sheet of an Excel file."""
+    """Read rows from the active worksheet of an Excel file."""
     try:
         with io.BytesIO(content) as source, closing(
             load_workbook(filename=source, read_only=True, data_only=True)
@@ -147,12 +152,17 @@ def _read_excel(content: bytes) -> list[list[str]]:
             sheet = workbook.active
             if sheet is None:
                 return []
+            if isinstance(sheet, Chartsheet):
+                raise _ActiveChartsheetError(
+                    "The active Excel tab is a chart sheet. Activate a worksheet, "
+                    "save the workbook, and upload it again."
+                )
             rows: list[list[str]] = []
             for row_number, row in enumerate(sheet.iter_rows(values_only=True), start=1):
                 _validate_row_dimensions(row_number, len(row))
                 rows.append([str(cell) if cell is not None else "" for cell in row])
             return rows
-    except _DimensionError:
+    except (_DimensionError, _ActiveChartsheetError):
         raise
     except (
         BadZipFile,
