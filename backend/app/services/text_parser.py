@@ -91,15 +91,16 @@ def _parse_markdown_table(
         return None, []
 
     headers = None
+    if separator_index > 0:
+        header_line = lines[separator_index - 1]
+        if "|" in header_line:
+            headers = _split_markdown_row(header_line.strip())
+
     rows: list[list[str]] = []
-    for index, line in enumerate(lines):
+    for line in lines[separator_index + 1 :]:
         if "|" not in line or _is_markdown_separator(line):
             continue
-        cells = _split_markdown_row(line.strip())
-        if index == separator_index - 1:
-            headers = cells
-        else:
-            rows.append(cells)
+        rows.append(_split_markdown_row(line.strip()))
     return headers, rows
 
 

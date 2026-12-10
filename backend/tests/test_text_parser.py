@@ -187,6 +187,22 @@ def test_markdown_flat_table_with_one_data_row():
     assert result.raw_preview == [["Category", "Notes"], ["Insurance", "Coverage"]]
 
 
+def test_markdown_table_ignores_pipe_containing_preamble():
+    text = (
+        "Code | meaning appears below.\n"
+        "\n"
+        "| Category | Notes |\n"
+        "| --- | --- |\n"
+        "| Insurance | Coverage |"
+    )
+    result = parse_text(text)
+
+    assert [(item.index, item.text) for item in result.items] == [(0, "Insurance")]
+    assert result.total_items == 1
+    assert result.headers == ["Category", "Notes"]
+    assert result.raw_preview == [["Category", "Notes"], ["Insurance", "Coverage"]]
+
+
 def test_markdown_hierarchical_table_with_headers():
     text = (
         "| Category | Subcategory |\n"
