@@ -21,6 +21,9 @@ const BATCH_SEQUENCE = [1, 2, 4, 8, 16];
 /** One failed item can be a timeout or a refused text. Two in a row are the provider. */
 const MAX_UNANSWERED_ITEMS = 2;
 
+/** One failed request can be one bad batch. Two in a row are the server. */
+const MAX_FAILED_REQUESTS = 2;
+
 /** Count the judged items of a batch, and those the LLM provider answered. */
 function countAnswers(metadata: PipelineItemMetadata[]): { sent: number; answered: number } {
   const sent = metadata.filter((item) => item.stage3_judged_count > 0);
@@ -38,6 +41,7 @@ export function useMapping() {
     setBatchLoading,
     setPipelineMetadata,
     setPipelineEnhancing,
+    setUncheckedItemCount,
     setLoadingCandidates,
     setError,
     mergeFallbackResults,
@@ -175,6 +179,8 @@ export function useMapping() {
       let pipelineStep = 0;
       let unanswered = 0;
       let everAnswered = false;
+      let checkedItems = 0;
+      let failedInARow = 0;
       while (pipelineOffset < items.length) {
         if (controller.signal.aborted) break;
 
@@ -193,6 +199,8 @@ export function useMapping() {
             break;
           }
           appendMappingItems(response.mapping.items, response.pipeline_metadata);
+          checkedItems += batch.length;
+          failedInARow = 0;
           if (pipelineOffset === 0) {
             setPipelineMetadata(response.pipeline_metadata);
           }
@@ -203,12 +211,14 @@ export function useMapping() {
           // Mark provider as invalid if first batch fails
           if (pipelineOffset === 0) {
             useLLMStore.getState().setConnectionStatus(llmConfig.provider as LLMProviderType, 'invalid');
+            break;
           }
-          break;
+          if (++failedInARow >= MAX_FAILED_REQUESTS) break;
         }
         pipelineOffset += size;
         pipelineStep++;
       }
+      if (!controller.signal.aborted) setUncheckedItemCount(items.length - checkedItems);
       // A list too short for the check above still has to report the failure.
       if (!controller.signal.aborted && unanswered > 0 && !everAnswered) {
         useLLMStore.getState().setConnectionStatus(llmConfig.provider as LLMProviderType, 'invalid');
@@ -219,7 +229,7 @@ export function useMapping() {
         abortRef.current = null;
       }
     },
-    [startMapping, appendMappingItems, setBatchLoading, setPipelineMetadata, setPipelineEnhancing, setLoadingCandidates, setError, cancelBatchLoading],
+    [startMapping, appendMappingItems, setBatchLoading, setPipelineMetadata, setPipelineEnhancing, setUncheckedItemCount, setLoadingCandidates, setError, cancelBatchLoading],
   );
 
   const loadMandatoryFallback = useCallback(
