@@ -98,6 +98,25 @@ def build_tree(rows: list[list[str]]) -> list[HierarchyNode]:
     return root_children
 
 
+def expand_multi_value_rows(rows: list[list[str]]) -> list[list[str]]:
+    """Give each filled cell its own row so the tree keeps every value.
+
+    A row like ["Parent", "Child"] puts the parent at column 0 and its first
+    child at column 1, so it becomes ["Parent", ""] and ["", "Child"].
+    """
+    expanded: list[list[str]] = []
+    for row in rows:
+        filled_indices = [i for i, cell in enumerate(row) if cell.strip()]
+        if len(filled_indices) <= 1:
+            expanded.append(row)
+            continue
+        for idx in filled_indices:
+            new_row = [""] * len(row)
+            new_row[idx] = row[idx]
+            expanded.append(new_row)
+    return expanded
+
+
 def _collect_all_nodes(
     nodes: list[HierarchyNode], ancestry: list[str]
 ) -> list[ParseItem]:
@@ -122,7 +141,7 @@ def parse_hierarchical(
     filename: str | None = None,
 ) -> ParseResult:
     """Parse tabular data detected as hierarchical into a tree + all items."""
-    tree = build_tree(rows)
+    tree = build_tree(expand_multi_value_rows(rows))
     all_items = _collect_all_nodes(tree, [])
     # Re-index
     for i, item in enumerate(all_items):
