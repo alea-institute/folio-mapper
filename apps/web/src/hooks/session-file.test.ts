@@ -1,7 +1,8 @@
-import type { ItemMappingResult, MappingResponse, ParseResult } from '@folio-mapper/core';
+import type { ItemMappingResult, MappingResponse, ParseResult, SessionFile } from '@folio-mapper/core';
 import { beforeEach, expect, it } from 'vitest';
 import { useInputStore } from '../store/input-store';
 import { useMappingStore } from '../store/mapping-store';
+import { sessionToText } from '../store/session-storage';
 import { loadSessionFromObject } from './useSession';
 
 const row = (index: number): ItemMappingResult => ({
@@ -66,5 +67,48 @@ it('a loaded review starts without the previous search filter, detail, or count'
 it('a rejected file changes nothing', () => {
   expect(loadSessionFromObject({ version: '1.1' })).toBeNull();
   expect(useInputStore.getState().textInput).toBe('Old text');
+  expect(useMappingStore.getState().totalItems).toBe(10);
+});
+
+/** Each row lists the same 150 candidates, with scores of its own. */
+const longFile = (rows: number) => {
+  const candidates = (index: number) => Array.from({ length: 150 }, (_, c) => ({
+    label: `Concept ${c}`,
+    iri: `https://folio.openlegalstandard.org/R${c}`,
+    iri_hash: `R${c}`,
+    definition: 'A definition of common length. '.repeat(8),
+    synonyms: ['One name', 'Another name'],
+    branch: 'Area of Law',
+    branch_color: '#123456',
+    hierarchy_path: [{ label: 'Area of Law', iri_hash: 'Rroot' }, { label: `Concept ${c}`, iri_hash: `R${c}` }],
+    score: (index + c) % 100,
+  }));
+  const items = Array.from({ length: rows }, (_, i) => ({
+    ...row(i),
+    branch_groups: [{ branch: 'Area of Law', branch_color: '#123456', candidates: candidates(i) }],
+  }));
+  return file({ screen: 'mapping', mapping_response: response(...items) }) as unknown as SessionFile;
+};
+
+it('a long list makes a small file that loads again in full', () => {
+  const session = longFile(200);
+  const text = sessionToText(session);
+  expect(text.length).toBeLessThan(2_000_000);
+  expect(loadSessionFromObject(JSON.parse(text))).toEqual(session);
+  expect(useMappingStore.getState().mappingResponse).toEqual(session.mapping_response);
+});
+
+it('a short list keeps the format that earlier versions read', () => {
+  const session = longFile(99);
+  expect(JSON.parse(sessionToText(session))).toEqual(session);
+});
+
+it.each([
+  ['a concept', (r: { concepts: unknown[] }) => r.concepts.pop()],
+  ['the concepts', (r: { concepts?: unknown[] }) => delete r.concepts],
+])('a long file that lost %s is rejected', (_, damage) => {
+  const data = JSON.parse(sessionToText(longFile(100)));
+  damage(data.mapping_response);
+  expect(loadSessionFromObject(data)).toBeNull();
   expect(useMappingStore.getState().totalItems).toBe(10);
 });

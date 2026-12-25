@@ -15,8 +15,10 @@ import { deleteFromRegistry, readRegistry, upsertRegistry } from '../store/sessi
 import type { SessionRecord } from '../store/session-registry';
 import {
   discardUnsavedChanges,
+  expandSession,
   flushSessionStorage,
   isUnreadable,
+  sessionToText,
   useSaveStatus,
 } from '../store/session-storage';
 import { claimSession } from '../store/session-claim';
@@ -217,7 +219,7 @@ function reopenDroppedSession(tabId: string): void {
  * work on the current session there, so a rejected file leaves it running.
  */
 export function loadSessionFromObject(data: unknown, onAccepted?: () => void): SessionFile | null {
-  const session = validateSession(data);
+  const session = validateSession(expandSession(data));
   if (!session) return null;
   onAccepted?.();
 
@@ -404,7 +406,7 @@ export function useSession() {
 
   const downloadSession = useCallback(() => {
     const session = buildSessionFile();
-    const blob = new Blob([JSON.stringify(session, null, 2)], { type: 'application/json' });
+    const blob = new Blob([sessionToText(session)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

@@ -1,4 +1,4 @@
-import type { FolioCandidate, MappingResponse } from '@folio-mapper/core';
+import type { FolioCandidate, MappingResponse, SessionFile } from '@folio-mapper/core';
 import type { PersistStorage, StorageValue } from 'zustand/middleware';
 import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
 import { create } from 'zustand';
@@ -34,7 +34,7 @@ function sameConcept(a: Record<string, unknown>, b: Record<string, unknown>): bo
   );
 }
 
-function packResponse(response: MappingResponse): unknown {
+function packResponse(response: MappingResponse) {
   const concepts: Concept[] = [];
   const indexesByHash = new Map<string, number[]>();
 
@@ -82,6 +82,36 @@ function unpackResponse({ concepts, items, ...rest }: PackedResponse): MappingRe
         },
     ),
   } as MappingResponse;
+}
+
+// ─── Session file ───────────────────────────────────────────────────────────
+// Written in full, 2,000 items make a file of 530 MB, and a slightly longer list
+// makes a text that JavaScript cannot build. Longer lists therefore use the
+// compact format. Its items have a name of their own, so that an earlier version
+// of the app rejects the file instead of misreading it.
+
+const COMPACT_FROM_ITEMS = 100;
+
+export function sessionToText(session: SessionFile): string {
+  const response = session.mapping_response;
+  if (!response || response.items.length < COMPACT_FROM_ITEMS) return JSON.stringify(session, null, 2);
+  const { items: compact_items, ...rest } = packResponse(response);
+  return JSON.stringify({ ...session, mapping_response: { ...rest, compact_items } });
+}
+
+/** Undo the compact format. Returns null for a damaged file, and other data as it is. */
+export function expandSession(data: unknown): unknown {
+  const session = data as { mapping_response?: { compact_items?: PackedResponse['items'] } } | null;
+  if (!session?.mapping_response?.compact_items) return data;
+  try {
+    const { compact_items: items, ...rest } = session.mapping_response;
+    const packed = { ...rest, items } as PackedResponse;
+    const known = (candidate: [number, number]) => candidate[0] in packed.concepts;
+    if (!items.every((item) => !item || item.branch_groups.every((g) => g.candidates.every(known)))) return null;
+    return { ...session, mapping_response: unpackResponse(packed) };
+  } catch {
+    return null;
+  }
 }
 
 // ─── Compression ────────────────────────────────────────────────────────────
