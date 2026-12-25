@@ -108,11 +108,15 @@ def _check_github_for_update() -> bool:
     import urllib.request
     import urllib.error
 
-    from app.services.folio_service import is_substitute
+    from app.services.folio_service import is_from_cache, is_substitute
 
     branch = update_branch()
     if is_substitute():
         _last_commit_sha = ""  # no recorded commit describes what is loaded
+    if _last_commit_sha is None and is_from_cache():
+        # The file came from an earlier version or from another app that shares the
+        # folder. The library rewrites it at each start, so its date says nothing.
+        _last_commit_sha = ""
     _last_check_time = datetime.now(timezone.utc).isoformat()
 
     # Primary: GitHub commits API (lightweight, ~2KB response)
@@ -129,7 +133,7 @@ def _check_github_for_update() -> bool:
                 if data and isinstance(data, list) and len(data) > 0:
                     latest_sha = data[0].get("sha", "")
                     if _last_commit_sha is None:
-                        # First check — store SHA, no update needed
+                        # First check after a download, so this is the loaded version
                         _last_commit_sha = latest_sha
                         _save_meta()
                         return False
