@@ -222,9 +222,14 @@ def _fits(text: str, delimiter: str) -> bool:
     """True if the delimiter splits every sampled row into the same number of columns."""
     reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True)
     try:
-        widths = {len(row) for row in islice(reader, _DELIMITER_SAMPLE_ROWS) if any(row)}
+        rows = [row for row in islice(reader, _DELIMITER_SAMPLE_ROWS) if any(row)]
     except csv.Error:
         return False
+    # Programs write no space after a delimiter. People do, as in "Contracts; general".
+    later_cells = [cell for row in rows for cell in row[1:] if cell]
+    if delimiter == ";" and later_cells and all(cell[0] == " " for cell in later_cells):
+        return False
+    widths = {len(row) for row in rows}
     return len(widths) == 1 and widths.pop() > 1
 
 

@@ -77,3 +77,10 @@ def test_a_workbook_with_a_text_name_is_rejected(filename):
 
 def test_a_stray_nul_does_not_turn_the_text_into_utf16():
     assert _texts(b"Contract Law\x00\nTort Law\n", "list.txt")[1] == "Tort Law"
+
+
+def test_a_semicolon_inside_every_label_stays():
+    labels = ["Contracts; general", "Torts; general", "Property; real"]
+    result = parse_file("\n".join(labels).encode(), "list.csv")
+    assert result.headers is None
+    assert [item.text for item in result.items] == labels
