@@ -1143,3 +1143,12 @@ def test_see_also_prose_is_not_exported_as_a_reference():
     folio = _make_mock_folio({"RCriminalLaw": owl_class})
     with patch("app.services.export_scope.get_branch_for_class", return_value="Area of Law"):
         assert enrich_concept(folio, "RCriminalLaw").see_also == ["RCivilLaw"]
+
+
+@pytest.mark.parametrize("text", ["=Contracts & Torts", "=SUM(A1:A2)", "#N/A", "#REF!"])
+def test_excel_keeps_text_that_looks_like_a_formula_or_an_error(text):
+    row = _make_row(source_text=text, note=text)
+    sheet = load_workbook(io.BytesIO(generate_excel(_make_request(rows=[row])))).active
+    cells = {header.value: cell for header, cell in zip(sheet[1], sheet[2])}
+    for column in ("Source", "Notes"):
+        assert (cells[column].value, cells[column].data_type) == (text, "s")

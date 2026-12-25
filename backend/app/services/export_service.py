@@ -180,6 +180,11 @@ def generate_excel(request: ExportRequest) -> bytes:
     for row_data in _flatten_rows(request.rows, request.options):
         # Excel files cannot hold control characters, which pasted text sometimes has.
         ws.append([ILLEGAL_CHARACTERS_RE.sub("", cell) for cell in row_data])
+    for row in ws.iter_rows(min_row=2):
+        for cell in row:
+            # The library makes "=..." a formula and "#N/A" an error value.
+            if cell.data_type in ("f", "e"):
+                cell.data_type = "s"
     for col in ws.columns:
         max_len = max(len(str(cell.value or "")) for cell in col)
         ws.column_dimensions[col[0].column_letter].width = min(max_len + 2, 50)
