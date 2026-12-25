@@ -1091,7 +1091,8 @@ export function App() {
                     </button>
                     <button
                       onClick={handleContinueAnyway}
-                      className="rounded-md border border-amber-300 px-3 py-1.5 text-sm font-medium text-amber-800 hover:bg-amber-100"
+                      disabled={isLoading}
+                      className="rounded-md border border-amber-300 px-3 py-1.5 text-sm font-medium text-amber-800 hover:bg-amber-100 disabled:opacity-50"
                     >
                       Continue Anyway
                     </button>

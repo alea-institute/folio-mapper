@@ -61,16 +61,15 @@ def detect_headers(rows: list[list[str]]) -> tuple[list[str] | None, list[list[s
 
 
 def _starts_with_numbered_row(rows: list[list[str]]) -> bool:
-    """True if the first row carries an identifier like every row below it."""
+    """True if the first row opens with an identifier like every row below it.
+
+    Later columns do not count: a header can hold years or quarters above figures.
+    """
 
     def numbered(cell: str) -> bool:
         return is_code(cell) and any(char.isdigit() for char in cell)
 
-    filled = [row for row in rows if any(cell.strip() for cell in row)]
-    return any(
-        all(index < len(row) and numbered(row[index]) for row in filled)
-        for index in range(len(rows[0]))
-    )
+    return all(numbered(row[0]) for row in rows if any(cell.strip() for cell in row))
 
 
 def _filled_columns(rows: list[list[str]]) -> list[int]:

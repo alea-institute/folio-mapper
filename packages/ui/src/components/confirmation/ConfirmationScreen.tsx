@@ -20,7 +20,7 @@ interface ConfirmationScreenProps {
 
 const PRIMARY = 'rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50';
 const SECONDARY =
-  'rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50';
+  'rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50';
 
 export function ConfirmationScreen({
   result,
@@ -38,7 +38,8 @@ export function ConfirmationScreen({
   const columns = result.columns ?? [];
   const canResume = existingReview === 'same-items' && onResumeReview;
   return (
-    <div className="w-full max-w-2xl">
+    // While another column is read, no action may use the items it is about to replace.
+    <fieldset className="w-full min-w-0 max-w-2xl" disabled={isLoading}>
       <h2 className="mb-1 text-lg font-medium text-gray-900">Confirm your input</h2>
       {result.source_filename && (
         <p className="mb-4 text-sm text-gray-500">Source: {result.source_filename}</p>
@@ -54,7 +55,7 @@ export function ConfirmationScreen({
           {result.format === 'flat' && onIncludeHeaderRow && (
             <button
               type="button"
-              className="shrink-0 rounded border border-gray-300 bg-white px-2 py-1 font-medium hover:bg-gray-100"
+              className="shrink-0 rounded border border-gray-300 bg-white px-2 py-1 font-medium hover:bg-gray-100 disabled:opacity-50"
               onClick={onIncludeHeaderRow}
             >
               Include it as an item
@@ -70,7 +71,7 @@ export function ConfirmationScreen({
             id="label-column"
             className="min-w-0 max-w-full rounded border border-gray-300 bg-white px-2 py-1 disabled:bg-gray-50 disabled:text-gray-500"
             value={result.label_column ?? ''}
-            disabled={!onChooseColumn || isLoading}
+            disabled={!onChooseColumn}
             onChange={(e) => onChooseColumn?.(Number(e.target.value))}
           >
             {result.label_column == null && (
@@ -130,11 +131,11 @@ export function ConfirmationScreen({
             </button>
           </>
         ) : (
-          <button type="button" className={PRIMARY} onClick={onContinue} disabled={isLoading}>
+          <button type="button" className={PRIMARY} onClick={onContinue}>
             Continue &rarr;
           </button>
         )}
       </div>
-    </div>
+    </fieldset>
   );
 }
