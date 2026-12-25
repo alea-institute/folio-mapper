@@ -29,13 +29,17 @@ from app.services.folio_service import get_folio
 _PREFERRED_REGIONS: dict[str, str] = {"en": "en-us", "es": "es-es", "pt": "pt-br"}
 
 
-def _pick_translation(translations: dict[str, str], lang: str) -> str:
-    """Return the label for a language, preferring its exact tag, then its main region."""
-    for tag in (lang, _PREFERRED_REGIONS.get(lang)):
-        if tag and translations.get(tag):
-            return translations[tag]
+def _translation_tag(translations: dict[str, str], lang: str) -> str | None:
+    """Return the tag of a language's label: its exact tag, then its main region."""
     regional = sorted(tag for tag in translations if tag.startswith(f"{lang}-"))
-    return next((translations[tag] for tag in regional if translations[tag]), "")
+    tags = (lang, _PREFERRED_REGIONS.get(lang), *regional)
+    return next((tag for tag in tags if tag and translations.get(tag)), None)
+
+
+def _pick_translation(translations: dict[str, str], lang: str) -> str:
+    """Return the label for a language, or an empty text."""
+    tag = _translation_tag(translations, lang)
+    return translations[tag] if tag else ""
 
 
 def get_translations(
@@ -268,6 +272,10 @@ def generate_rdf_turtle(request: ExportRequest) -> bytes:
                 props.append(f'    skos:definition "{_escape_turtle(concept.definition)}"')
             for alt in concept.alternative_labels:
                 props.append(f'    skos:altLabel "{_escape_turtle(alt)}"')
+            for lang in request.options.languages:
+                if tag := _translation_tag(concept.translations, lang):
+                    label = _escape_turtle(concept.translations[tag])
+                    props.append(f'    skos:altLabel "{label}"@{tag}')
             for ex in concept.examples:
                 props.append(f'    skos:example "{_escape_turtle(ex)}"')
             if concept.parent_iri_hash:
