@@ -85,6 +85,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('tab identity', () => {
@@ -263,6 +264,26 @@ describe('autosave', () => {
       expect(mapping.getState().notes[0]).toBe('late');
       expect(mapping.getState().mappingResponse?.items).toHaveLength(200);
     }
+  });
+
+  it('saves in one go while the page is hidden, where browsers slow timers down', async () => {
+    const tab = await openTab();
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    tab.mapping.getState().startMapping(longList(400));
+    vi.advanceTimersByTime(5000);
+    expect(vi.getTimerCount()).toBe(0);
+    const { mapping } = await openTab(tab.session);
+    expect(mapping.getState().mappingResponse?.items).toHaveLength(400);
+  });
+
+  it('saves again after a save that failed with an error', async () => {
+    const { createSessionStorage } = await import('../store/session-storage');
+    const storage = createSessionStorage<object>();
+    void storage.setItem('list', { state: { mappingResponse: { items: [{}] } } });
+    expect(() => vi.advanceTimersByTime(6000)).toThrow();
+    void storage.setItem('list', { state: { mappingResponse: longList(3) } });
+    saveInterval();
+    expect(local.getItem('list')).toContain('Item 2');
   });
 
   it('does not bring back a session that was removed during a save', async () => {

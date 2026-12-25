@@ -359,7 +359,11 @@ export function createSessionStorage<S extends object>(opts?: {
     const started = new Map(pending);
     work = [...pending].map(([name, value]) => ({ name, value, steps: serializeInSteps(value) }));
     const runSlice = () => {
-      const end = performance.now() + SLICE_MS;
+      // Without this, an error below would leave the timer set and end autosave.
+      timer = null;
+      // A hidden page has nothing to keep responsive. Browsers slow its timers down to
+      // one a second or a minute, so slices would take minutes there.
+      const end = document.visibilityState === 'hidden' ? Infinity : performance.now() + SLICE_MS;
       while (work.length > 0) {
         const { name, value, steps } = work[0];
         const step = steps.next();
