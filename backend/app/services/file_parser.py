@@ -15,8 +15,9 @@ from openpyxl.utils.exceptions import InvalidFileException
 
 from app.models.parse_models import ParseItem, ParseResult
 from app.services.hierarchy_detector import (
-    detect_hierarchy,
+    opens_with_parent,
     parse_hierarchical,
+    read_outline,
 )
 
 
@@ -80,9 +81,13 @@ def parse_tabular(
             first_meaningful_row += 1
         detection_rows = rows[first_meaningful_row:] if first_meaningful_row else rows
         headers, data_rows = detect_headers(detection_rows)
+        if headers is not None and opens_with_parent(detection_rows):
+            headers, data_rows = None, detection_rows
 
-    if detect_hierarchy(data_rows):
-        result = parse_hierarchical(data_rows, headers=headers, filename=filename)
+    outline = read_outline(data_rows)
+    if outline is not None:
+        result = parse_hierarchical(outline, headers=headers, filename=filename)
+        result.raw_preview = data_rows[:5]
         if first_meaningful_row:
             result.raw_preview = rows[:5]
         return result
