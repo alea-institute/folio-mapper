@@ -215,6 +215,25 @@ describe('mapping-store', () => {
     expect(state.selections[0]).toEqual(before);
   });
 
+  it('completes a skipped item once the user maps it after all', () => {
+    useMappingStore.getState().startMapping(mockResponse);
+    useMappingStore.getState().toggleCandidate(0, 'Rtest1'); // remove
+    useMappingStore.getState().skipItem();
+
+    useMappingStore.getState().goToItem(0);
+    useMappingStore.getState().toggleCandidate(0, 'Rtest1');
+    expect(useMappingStore.getState().nodeStatuses[0]).toBe('pending');
+    useMappingStore.getState().nextItem();
+    expect(useMappingStore.getState().nodeStatuses[0]).toBe('completed');
+  });
+
+  it('keeps an item skipped while the user only removes concepts', () => {
+    useMappingStore.getState().startMapping(mockResponse);
+    useMappingStore.getState().skipItem();
+    useMappingStore.getState().toggleCandidate(0, 'Rtest1'); // remove
+    expect(useMappingStore.getState().nodeStatuses[0]).toBe('skipped');
+  });
+
   it('setTopN updates topN', () => {
     useMappingStore.getState().setTopN(10);
     expect(useMappingStore.getState().topN).toBe(10);

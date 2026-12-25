@@ -410,14 +410,19 @@ export const useMappingStore = create<MappingState>()(
       },
 
       toggleCandidate: (itemIndex, iriHash) => {
-        const { selections } = get();
+        const { selections, nodeStatuses } = get();
         const current = selections[itemIndex] || [];
-        const updated = current.includes(iriHash)
-          ? current.filter((h) => h !== iriHash)
-          : [...current, iriHash];
+        const isAdding = !current.includes(iriHash);
+        const updated = isAdding
+          ? [...current, iriHash]
+          : current.filter((h) => h !== iriHash);
 
         set({
           selections: { ...selections, [itemIndex]: updated },
+          // Nothing else ends a skip: Next completes only pending items.
+          ...(isAdding && nodeStatuses[itemIndex] === 'skipped'
+            ? { nodeStatuses: { ...nodeStatuses, [itemIndex]: 'pending' as const } }
+            : {}),
         });
       },
 
