@@ -8,6 +8,9 @@ const FIRST_PORT = 28473;
 const PORTS_TO_TRY = 20;
 const RETRY_MS = 200;
 
+/** Vite's address during development, as set in apps/web/vite.config.ts. */
+export const DEV_APP_URL = "http://localhost:58173";
+
 export interface AppPort {
   port: number;
   /** False when another program holds the app's own port. */
