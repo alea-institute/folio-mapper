@@ -123,7 +123,8 @@ test('a match is searched again after a new run has replaced the item', async ({
   // #52 names this button "Search again" when the items are unchanged.
   await page.getByRole('button', { name: /Continue|Search again/ }).first().click();
   await expect.poll(() => runs).toBe(2);
+  // The branch without a match keeps its answer. Poll, because the old item stays
+  // on screen until the new run answers.
+  await expect.poll(() => requested).toEqual([['Area of Law', 'Service'], ['Service']]);
   await expect(found).toBeVisible();
-  // The branch without a match keeps its answer.
-  expect(requested).toEqual([['Area of Law', 'Service'], ['Service']]);
 });
