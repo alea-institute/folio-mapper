@@ -950,6 +950,44 @@ def test_json_ld_scope_annotations():
     assert node["folio-mapper:isMapped"] is True
 
 
+def _shared_parent_request() -> ExportRequest:
+    """"Item A" maps to a concept that comes along as the parent of "Item B"'s."""
+    parent = _make_enriched_concept(iri_hash="RParent", label="Parent")
+    child = _make_enriched_concept(iri_hash="RChild", label="Child")
+    related = {"is_mapped": False, "relationship": "ancestor", "mapping_source_text": "Item B"}
+    return _make_request(
+        rows=[
+            _make_row(item_index=0, source_text="Item A", selected_concepts=[parent]),
+            _make_row(
+                item_index=1,
+                source_text="Item B",
+                status="skipped",
+                selected_concepts=[child, parent.model_copy(update=related)],
+            ),
+        ],
+        options=_make_options(export_scope="mapped_with_related"),
+    )
+
+
+def test_rdf_turtle_names_only_the_items_that_map_to_a_concept():
+    text = generate_rdf_turtle(_shared_parent_request()).decode("utf-8")
+    parents = [block for block in text.split("\n\n") if block.startswith("folio:RParent")]
+    assert len(parents) == 2
+    assert 'dcterms:subject "Item A"' in parents[0]
+    assert "dcterms:subject" not in parents[1]
+    assert "skippedSubject" not in parents[1]
+    assert 'folio-mapper:mappedFrom "Item B"' in parents[1]
+    assert all('folio-mapper:isMapped "true"' in block for block in parents)
+
+
+def test_json_ld_names_only_the_items_that_map_to_a_concept():
+    graph = json.loads(generate_json_ld(_shared_parent_request()))["@graph"]
+    parents = [node for node in graph if node["@id"] == "folio:RParent"]
+    assert [node.get("dcterms:subject") for node in parents] == ["Item A", None]
+    assert [node.get("folio-mapper:skippedSubject") for node in parents] == [None, None]
+    assert [node["folio-mapper:isMapped"] for node in parents] == [True, True]
+
+
 def test_html_mapped_row_border():
     """HTML adds mapped-row class to mapped rows for non-mapped_only scopes."""
     concept_mapped = _make_enriched_concept(is_mapped=True, relationship="direct")
