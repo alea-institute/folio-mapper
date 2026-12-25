@@ -63,3 +63,67 @@ test('a mandatory branch without a match is searched once per item', async ({ se
   await session.page.getByRole('button', { name: /Language/ }).click();
   await expect.poll(() => lastBranches).toEqual(['Language']);
 });
+
+test('a match is searched again after a new run has replaced the item', async ({ session }) => {
+  const { page } = session;
+  const context = page.context();
+  const items = [{ text: 'Row 0', index: 0, ancestry: [] }];
+  await context.route('**/api/parse/file', (route) =>
+    route.fulfill({
+      json: {
+        format: 'flat', items, hierarchy: null, total_items: 1, headers: null,
+        source_filename: 'list.csv', raw_preview: null,
+      },
+    }),
+  );
+  let runs = 0;
+  await context.route('**/api/mapping/candidates', (route) => {
+    runs++;
+    return route.fulfill({
+      json: {
+        items: [{ item_index: 0, item_text: 'Row 0', branch_groups: [], total_candidates: 0 }],
+        total_items: 1,
+        branches_available: ['Area of Law', 'Service'].map((name) => ({
+          name, color: '#000000', concept_count: 1,
+        })),
+      },
+    });
+  });
+  const requested: string[][] = [];
+  const candidate = (demo.session ?? demo).mapping_response.items[0].branch_groups[0].candidates[0];
+  const path = [{ label: 'Service', iri_hash: 'root' }, { label: 'Found by fallback', iri_hash: candidate.iri_hash }];
+  await context.route('**/api/mapping/mandatory-fallback', (route) => {
+    const { branches } = route.request().postDataJSON();
+    requested.push(branches);
+    return route.fulfill({
+      json: {
+        item_index: 0,
+        fallback_results: branches.map((branch: string) => ({
+          branch,
+          branch_color: '#000000',
+          candidates:
+            branch === 'Service'
+              ? [{ ...candidate, label: 'Found by fallback', branch, hierarchy_path: path }]
+              : [],
+        })),
+      },
+    });
+  });
+
+  await session.visit();
+  await page.locator('input[type=file][accept*=csv]').setInputFiles({
+    name: 'list.csv', mimeType: 'text/csv', buffer: Buffer.from('Row\n'),
+  });
+  const start = page.getByRole('button', { name: /Continue/ }).first();
+  await start.click();
+  await page.getByRole('button', { name: /Continue/ }).last().click();
+  const found = page.getByText('Found by fallback', { exact: true });
+  await expect(found).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await start.click();
+  await expect.poll(() => runs).toBe(2);
+  await expect(found).toBeVisible();
+  // The branch without a match keeps its answer.
+  expect(requested).toEqual([['Area of Law', 'Service'], ['Service']]);
+});

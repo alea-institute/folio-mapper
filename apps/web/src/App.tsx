@@ -418,7 +418,7 @@ export function App() {
   useFolioWarmup();
 
   // Trigger mandatory fallback when a branch is set to mandatory and has no candidates
-  // Searches that run or were answered. A branch without a match stays empty, so
+  // Searches that run or found nothing. A branch without a match stays empty, so
   // each visit to the item would otherwise repeat the search, and pay for it.
   const fallbackDone = useRef<Set<string>>(new Set());
   const { mappingResponse, currentItemIndex, branchStates } = mappingState;
@@ -455,9 +455,12 @@ export function App() {
       Object.fromEntries(toFetch.map((b) => [b, 'mandatory'])),
       existingBranchNames,
       llmConfig,
-    ).then((answered) => {
-      if (answered) return;
-      for (const b of toFetch) fallbackDone.current.delete(searchKey(b));
+    ).then((withoutMatch) => {
+      // A later run or model answer replaces the item and drops its matches, so
+      // only a branch without a match stays remembered.
+      for (const b of toFetch) {
+        if (!withoutMatch.includes(b)) fallbackDone.current.delete(searchKey(b));
+      }
     });
   }, [
     mappingResponse,
