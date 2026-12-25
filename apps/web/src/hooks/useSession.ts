@@ -81,14 +81,6 @@ function adoptSession(srcTabId: string): void {
   const source = readRegistry().find((r) => r.tabId === srcTabId);
   const newTabId = crypto.randomUUID();
   copySessionData(srcTabId, newTabId);
-  if (source) {
-    upsertRegistry({
-      ...source,
-      tabId: newTabId,
-      updatedAt: new Date().toISOString(),
-      copiedFrom: { tabId: srcTabId, updatedAt: source.updatedAt },
-    });
-  }
 
   // Clear any pre-resolve placeholder sink left from the D-07 fallback path.
   PLACEHOLDER_KEYS.forEach((key) => localStorage.removeItem(key));
@@ -99,6 +91,15 @@ function adoptSession(srcTabId: string): void {
     useMappingStore.getState().resetMapping();
   }
   if (localStorage.getItem(inputKeyFor(newTabId)) === null) useInputStore.getState().reset();
+  // After the resets above, which would otherwise mark the copy as other work.
+  if (source) {
+    upsertRegistry({
+      ...source,
+      tabId: newTabId,
+      updatedAt: new Date().toISOString(),
+      copiedFrom: { tabId: srcTabId, updatedAt: source.updatedAt },
+    });
+  }
   void Promise.all([
     useMappingStore.persist.rehydrate(),
     useInputStore.persist.rehydrate(),

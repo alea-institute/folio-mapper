@@ -11,7 +11,10 @@ export interface SessionRecord {
   skipped: number;       // Skipped node count
   sourceFile: string | null;  // Auto-derived display name (filename or null)
   customName?: string | null; // User-supplied name; overrides sourceFile in display
-  /** The session this one was resumed from, as it stood at that moment. */
+  /**
+   * The session this one was resumed from, as it stood at that moment. Removed
+   * once this session holds other work.
+   */
   copiedFrom?: { tabId: string; updatedAt: string };
 }
 
@@ -39,14 +42,31 @@ export function readRegistry(): SessionRecord[] {
 }
 
 /**
- * True when a newer session began as an exact copy of this one, and this one has
- * not changed since. Deleting it loses nothing.
+ * True when a newer session continues this one, and this one has not changed
+ * since. Deleting it loses nothing.
  */
 function isSuperseded(record: SessionRecord, registry: SessionRecord[]): boolean {
   return registry.some(
     (r) =>
       r.copiedFrom?.tabId === record.tabId && r.copiedFrom.updatedAt === record.updatedAt,
   );
+}
+
+/**
+ * Record that the session stored under `key` no longer continues the one it was
+ * resumed from: its input or its results were replaced. The original is then the
+ * only copy of that work, so it must not count as superseded.
+ */
+export function forgetCopySource(key: string | undefined): void {
+  const registry = readRegistry();
+  const record = registry.find((r) => r.copiedFrom && key?.includes(r.tabId));
+  if (!record) return;
+  delete record.copiedFrom;
+  try {
+    localStorage.setItem(REGISTRY_KEY, JSON.stringify(registry));
+  } catch (e) {
+    console.warn('[session-registry] could not update the registry', e);
+  }
 }
 
 /**

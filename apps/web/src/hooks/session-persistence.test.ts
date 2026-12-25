@@ -70,6 +70,8 @@ async function openTab(session = new FakeStorage()) {
   return { mapping: useMappingStore, input: useInputStore, hook: result, session, unmount };
 }
 
+type Tab = Awaited<ReturnType<typeof openTab>>;
+
 const saveInterval = () => act(() => void vi.advanceTimersByTime(5000));
 
 beforeEach(() => {
@@ -226,6 +228,33 @@ describe('resuming', () => {
     );
     expect(texts).toContain('older work');
     expect(texts).toHaveLength(5);
+  });
+
+  it.each([
+    ['a new search', (tab: Tab) => tab.mapping.getState().startMapping(response(1), 1)],
+    ['another list', (tab: Tab) => tab.input.getState().setParseResult(null)],
+    ['other text', (tab: Tab) => tab.input.getState().setTextInput('other work')],
+  ])('keeps the original once its copy holds %s', async (_name, replace) => {
+    for (const text of ['oldest work', 'older work', 'finished review']) {
+      const tab = await saveSession(text);
+      tab.mapping.getState().setNote(0, text);
+      saveInterval();
+    }
+    const copy = await openTab();
+    expect(copy.input.getState().textInput).toBe('finished review');
+    replace(copy);
+    copy.mapping.getState().setNote(0, 'changed');
+    saveInterval();
+    await saveSession('newer work');
+    await saveSession('newest work');
+
+    const notes = registry().map(
+      (r: { tabId: string }) =>
+        JSON.parse(local.getItem(`folio-mapper-session-${r.tabId}-mapping`)!).state.notes[0],
+    );
+    expect(notes).toHaveLength(5);
+    expect(notes).toContain('finished review');
+    expect(notes).not.toContain('oldest work');
   });
 
   it('opens the last session when storage has no room for a second copy', async () => {
