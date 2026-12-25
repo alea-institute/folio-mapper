@@ -49,4 +49,5 @@ export { ExportView } from './components/export/ExportView';
 
 // Session components (Stage 7)
 export { SessionRecoveryModal } from './components/session/SessionRecoveryModal';
+export { RestartDialog } from './components/session/RestartDialog';
 export { SessionPickerModal } from './components/session/SessionPickerModal';
