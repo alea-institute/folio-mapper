@@ -8,6 +8,7 @@ import type {
   BranchState,
   LLMProviderType,
   ParseItem,
+  PipelineItemMetadata,
   PipelineRequestConfig,
 } from '@folio-mapper/core';
 import { useMappingStore } from '../store/mapping-store';
@@ -16,6 +17,15 @@ import { useLLMStore } from '../store/llm-store';
 /** Progressive batch sizes: 1, 2, 4, 8, then cap at 16.
  *  Ensures item 2 arrives almost immediately after item 1. */
 const BATCH_SEQUENCE = [1, 2, 4, 8, 16];
+
+/** One failed item can be a timeout or a refused text. Two in a row are the provider. */
+const MAX_UNANSWERED_ITEMS = 2;
+
+/** Count the judged items of a batch, and those the LLM provider answered. */
+function countAnswers(metadata: PipelineItemMetadata[]): { sent: number; answered: number } {
+  const sent = metadata.filter((item) => item.stage3_judged_count > 0);
+  return { sent: sent.length, answered: sent.filter((item) => !item.judge_unavailable).length };
+}
 
 /**
  * Hook to trigger candidate fetching and initialize mapping state.
@@ -163,6 +173,8 @@ export function useMapping() {
 
       let pipelineOffset = 0;
       let pipelineStep = 0;
+      let unanswered = 0;
+      let everAnswered = false;
       while (pipelineOffset < items.length) {
         if (controller.signal.aborted) break;
 
@@ -171,6 +183,15 @@ export function useMapping() {
         try {
           const response = await fetchPipelineCandidates(batch, llmConfig, 0, 10, branches);
           if (controller.signal.aborted) break;
+          const { sent, answered } = countAnswers(response.pipeline_metadata);
+          unanswered = answered > 0 ? 0 : unanswered + sent;
+          everAnswered ||= answered > 0;
+          if (unanswered >= MAX_UNANSWERED_ITEMS) {
+            // The server answers even when the provider does not. More batches would
+            // fail the same way, so say so and keep the keyword results.
+            useLLMStore.getState().setConnectionStatus(llmConfig.provider as LLMProviderType, 'invalid');
+            break;
+          }
           appendMappingItems(response.mapping.items, response.pipeline_metadata);
           if (pipelineOffset === 0) {
             setPipelineMetadata(response.pipeline_metadata);
@@ -187,6 +208,10 @@ export function useMapping() {
         }
         pipelineOffset += size;
         pipelineStep++;
+      }
+      // A list too short for the check above still has to report the failure.
+      if (!controller.signal.aborted && unanswered > 0 && !everAnswered) {
+        useLLMStore.getState().setConnectionStatus(llmConfig.provider as LLMProviderType, 'invalid');
       }
 
       setPipelineEnhancing(false);

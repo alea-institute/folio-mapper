@@ -22,6 +22,8 @@ export interface PipelineItemMetadata {
   stage3_boosted: number;
   stage3_penalized: number;
   stage3_rejected: number;
+  /** The LLM provider did not answer, so this item kept its local scores. */
+  judge_unavailable?: boolean;
 }
 
 export interface PipelineResponse {
