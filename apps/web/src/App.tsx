@@ -1044,7 +1044,11 @@ export function App() {
         <InputScreen
           fileDropZone={
             <FileDropZone
-              onFile={(file) => upload(file)}
+              onFile={(file) => {
+                // An uploaded file is real work, so end any demo and allow the LLM.
+                setIsDemoSession(false);
+                void upload(file);
+              }}
               isLoading={isLoading}
               selectedFileName={selectedFile?.name}
             />
