@@ -105,11 +105,17 @@ function sameFields(a: object, b: object): boolean {
 }
 
 const flushers: (() => void)[] = [];
+const discarders: (() => void)[] = [];
 const failedKeys = new Set<string>();
 
 /** Save every unsaved change now, instead of at the next interval. */
 export function flushSessionStorage(): void {
   flushers.forEach((flush) => flush());
+}
+
+/** Drop every unsaved change. What is already saved stays. */
+export function discardUnsavedChanges(): void {
+  discarders.forEach((discard) => discard());
 }
 
 if (typeof window !== 'undefined') {
@@ -170,6 +176,7 @@ export function createSessionStorage<S extends object>(opts?: {
     for (const [name, value] of [...pending]) write(name, value);
   };
   flushers.push(flush);
+  discarders.push(() => pending.clear());
 
   return {
     getItem(name) {

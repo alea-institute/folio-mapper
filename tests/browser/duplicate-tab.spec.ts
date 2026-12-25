@@ -43,3 +43,24 @@ test('a reload keeps the tab its own session', async ({ session }) => {
     expect(await tabId(session.page)).toBe(id);
   }
 });
+
+test('work typed in a duplicate at once stays out of the original', async ({ session }) => {
+  await session.visit();
+  const original = session.page;
+  await items(original).fill('Contract Law');
+  await original.reload();
+  const id = await tabId(original);
+
+  // window.open copies sessionStorage, as "Duplicate tab" does.
+  const [duplicate] = await Promise.all([
+    session.context.waitForEvent('page'),
+    original.evaluate(() => void window.open('/')),
+  ]);
+  await items(duplicate).fill('Tort Law'); // Before the tab learns that it is a duplicate.
+  await expect.poll(() => tabId(duplicate)).not.toBe(id);
+
+  await original.reload();
+  await duplicate.reload();
+  await expect(items(original)).toHaveValue('Contract Law');
+  await expect(items(duplicate)).toHaveValue('Tort Law');
+});
