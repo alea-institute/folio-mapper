@@ -72,6 +72,13 @@ export function ConfirmationScreen({
         </div>
       )}
 
+      {result.hidden_columns?.length ? (
+        <p className="mb-4 break-words text-sm text-gray-700">
+          We left out hidden columns: <strong>{result.hidden_columns.join(', ')}</strong>. To use them, unhide them
+          in the workbook and load it again.
+        </p>
+      ) : null}
+
       {headers.length > 0 && (
         <div className="mb-4 flex items-center gap-3 rounded border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
           <p className="min-w-0 flex-1 break-words">
