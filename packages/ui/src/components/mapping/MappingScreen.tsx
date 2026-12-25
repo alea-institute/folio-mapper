@@ -89,6 +89,7 @@ interface MappingScreenProps {
   isBatchLoading?: boolean;
   batchLoadingError?: string | null;
   isPipelineEnhancing?: boolean;
+  checkedItemCount?: number;
 }
 
 const NUDGE_KEYFRAMES = `@keyframes nudge-bg { 0% { background-color: white; } 40% { background-color: rgb(253 230 138); } 100% { background-color: rgb(254 243 199); } }`;
@@ -186,6 +187,7 @@ export function MappingScreen({
   isBatchLoading,
   batchLoadingError,
   isPipelineEnhancing,
+  checkedItemCount,
 }: MappingScreenProps) {
   const [showBranchOptions, setShowBranchOptions] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -345,6 +347,7 @@ export function MappingScreen({
         loadedItemCount={loadedItemCount}
         isBatchLoading={isBatchLoading}
         isPipelineEnhancing={isPipelineEnhancing}
+        checkedItemCount={checkedItemCount}
       />
 
       {currentItem && (

@@ -1003,6 +1003,7 @@ export function App() {
             isBatchLoading={mappingState.isBatchLoading}
             batchLoadingError={mappingState.batchLoadingError}
             isPipelineEnhancing={mappingState.isPipelineEnhancing}
+            checkedItemCount={mappingState.totalItems - mappingState.uncheckedItems.length}
             onOpenSubmission={() => {
               suggestionSubmit.resetSubmission();
               suggestionSubmit.setShowSubmissionModal(true);

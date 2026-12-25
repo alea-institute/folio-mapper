@@ -20,6 +20,8 @@ interface MappingToolbarProps {
   loadedItemCount?: number;
   isBatchLoading?: boolean;
   isPipelineEnhancing?: boolean;
+  /** Items that the model has checked so far. */
+  checkedItemCount?: number;
 }
 
 export function MappingToolbar({
@@ -39,6 +41,7 @@ export function MappingToolbar({
   loadedItemCount,
   isBatchLoading,
   isPipelineEnhancing,
+  checkedItemCount,
 }: MappingToolbarProps) {
   // Defensive defaults in case store hydration provides undefined
   const safeTopN = topN ?? 5;
@@ -59,7 +62,7 @@ export function MappingToolbar({
           {isPipelineEnhancing && !isBatchLoading && (
             <span className="flex items-center gap-1.5 text-xs text-purple-600" title="LLM pipeline is enhancing results in the background">
               <span className="inline-block h-3 w-3 animate-spin rounded-full border border-purple-300 border-t-purple-600" />
-              LLM enhancing...
+              LLM enhancing... {checkedItemCount != null && `${checkedItemCount}/${totalItems}`}
             </span>
           )}
           <div className="flex items-center gap-1">

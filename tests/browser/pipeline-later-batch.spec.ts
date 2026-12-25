@@ -78,6 +78,23 @@ test('the user can have the missed items checked again', async ({ session }) => 
   await expect(notice).toBeHidden();
 });
 
+test('the toolbar counts the items that the model has checked', async ({ session }) => {
+  const { page } = session;
+  const model = await runWithFailure(session);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.context().route('**/api/pipeline/map', async (route) => {
+    await held;
+    await route.fallback();
+  });
+
+  model.failing = false;
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await expect(page.getByText('LLM enhancing... 5/7')).toBeVisible();
+  answer();
+  await expect(page.getByText(/LLM enhancing/)).toBeHidden();
+});
+
 test('missed items stay known after a reload, which disconnects the model', async ({ session }) => {
   const { page } = session;
   await runWithFailure(session);
