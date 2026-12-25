@@ -166,3 +166,57 @@ def test_a_failed_first_download_is_tried_once(github, monkeypatch):
     with pytest.raises(RuntimeError, match="offline"):
         folio_service.get_folio()
     assert len(attempts) == 1
+
+
+@pytest.fixture
+def branches(github, monkeypatch):
+    """Each branch of the ontology on 'GitHub', by name."""
+    remote = {"main": _owl("Main"), "next": _owl("Next")}
+
+    def load(repo_branch, **_):
+        if repo_branch not in remote:
+            raise RuntimeError("404")
+        return remote[repo_branch]
+
+    monkeypatch.setattr(FOLIO, "load_owl_github", staticmethod(load))
+    return remote
+
+
+def test_the_first_load_uses_the_update_branch(branches, monkeypatch):
+    monkeypatch.setenv("OWL_UPDATE_BRANCH", "next")
+    assert _labels() == ["Next"]
+
+
+def test_an_update_of_another_branch_survives_a_restart(github, branches, monkeypatch):
+    monkeypatch.setenv("OWL_UPDATE_BRANCH", "next")
+    folio_service.get_folio()
+    svc._check_once()
+    branches["next"] = _owl("Next", "Newer")
+    github["sha"] = "sha-new"
+    svc._check_once()
+    assert _labels() == ["Next", "Newer"]
+    _restart()
+    assert _labels() == ["Next", "Newer"]
+
+
+def test_a_branch_that_does_not_load_leaves_main_until_the_next_check(branches, monkeypatch):
+    monkeypatch.setenv("OWL_UPDATE_BRANCH", "late")
+    assert _labels() == ["Main"]
+    branches["late"] = _owl("Late")
+    svc._check_once()
+    assert _labels() == ["Late"]
+
+
+def test_a_commit_of_another_branch_does_not_count_as_loaded(branches, monkeypatch):
+    """Both branches may end in the same commit, while the file for one is older."""
+    folio_service.get_folio()
+    monkeypatch.setenv("OWL_UPDATE_BRANCH", "next")
+    _restart()
+    folio_service.get_folio()
+    svc._apply_update()  # remembers the shared commit
+    branches["main"] = _owl("Main", "Merged")
+    monkeypatch.delenv("OWL_UPDATE_BRANCH")
+    _restart()
+    assert _labels() == ["Main"]
+    svc._check_once()
+    assert _labels() == ["Main", "Merged"]

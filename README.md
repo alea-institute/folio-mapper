@@ -629,6 +629,7 @@ gate can rerun the browser suite and collect screenshots for that item.
 | `EMBEDDING_BASE_URL` | — | Custom embedding endpoint URL |
 | `EMBEDDING_API_KEY` | — | API key for OpenAI embeddings |
 | `EMBEDDING_DISABLED` | — | Set to any value to disable embeddings |
+| `OWL_UPDATE_BRANCH` | `main` | Branch of the FOLIO repository to load and to follow for updates |
 | `FOLIO_MAPPER_WEB_DIR` | — | Path to serve SPA from (desktop mode) |
 | `FOLIO_MAPPER_NO_AUTH` | — | Disable local auth (testing only) |
 | `FOLIO_MAPPER_NO_RATE_LIMIT` | — | Disable rate limiting (testing only) |
