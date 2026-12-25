@@ -28,14 +28,17 @@ export function IriDisplay({ iri, iriHash }: IriDisplayProps) {
           >
             &#9662;
           </button>
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="shrink-0 text-gray-400 hover:text-gray-600"
-            title="Copy IRI"
-          >
-            {copied ? 'copied' : 'copy'}
-          </button>
+          {/* Browsers offer the clipboard only on HTTPS and localhost. */}
+          {navigator.clipboard && (
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="shrink-0 text-gray-400 hover:text-gray-600"
+              title="Copy IRI"
+            >
+              {copied ? 'copied' : 'copy'}
+            </button>
+          )}
         </>
       ) : (
         <>

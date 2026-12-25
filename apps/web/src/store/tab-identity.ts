@@ -7,7 +7,7 @@ const TABID_SESSIONKEY = 'folio-tab-id';
 const LEGACY_MAPPING_KEY = 'folio-mapper-session-mapping';
 const LEGACY_INPUT_KEY = 'folio-mapper-session-input';
 
-/** A new session id. Browsers offer `randomUUID` only on HTTPS and localhost. */
+/** A new id for a session or a queue entry. Browsers offer `randomUUID` only on HTTPS and localhost. */
 export function createTabId(): string {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
   const bytes = crypto.getRandomValues(new Uint8Array(16));

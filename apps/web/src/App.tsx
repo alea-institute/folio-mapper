@@ -43,6 +43,7 @@ import { resolveLlmConfig } from './lib/llm-config';
 import { useSaveStatus } from './store/session-storage';
 import { readRegistry, deleteFromRegistry, renameSession } from './store/session-registry';
 import type { SessionRecord } from './store/session-registry';
+import { createTabId } from './store/tab-identity';
 import { useFileUpload } from './hooks/useFileUpload';
 import { useTextDetection } from './hooks/useTextDetection';
 import { useFolioWarmup } from './hooks/useFolioWarmup';
@@ -344,7 +345,7 @@ export function App() {
     const topCandidate = top5[0];
 
     const entry: SuggestionEntry = {
-      id: crypto.randomUUID(),
+      id: createTabId(),
       item_index: currentItemIndex,
       original_input: item.item_text,
       full_input_context: fullContext,
@@ -371,7 +372,7 @@ export function App() {
     if (!item) return;
 
     const entry: ReviewEntry = {
-      id: crypto.randomUUID(),
+      id: createTabId(),
       item_index: currentItemIndex,
       item_text: item.item_text,
       flagged_at: new Date().toISOString(),
