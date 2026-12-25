@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { fetchCandidates, fetchPipelineCandidates } from '@folio-mapper/core';
 import type { ItemMappingResult, ParseItem, PipelineItemMetadata } from '@folio-mapper/core';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLLMStore } from '../store/llm-store';
 import { useMappingStore } from '../store/mapping-store';
 import { useMapping } from './useMapping';
@@ -89,7 +89,7 @@ async function runWithFailures(...failing: number[]) {
   });
   const { result } = renderHook(() => useMapping());
   await act(() => result.current.loadPipelineCandidates(many, llm));
-  return { requests: request, unchecked: useMappingStore.getState().uncheckedItemCount };
+  return { requests: request, unchecked: useMappingStore.getState().uncheckedItems.length };
 }
 
 it('checks the later items after one failed request, and counts the items it missed', async () => {
@@ -115,7 +115,7 @@ it.each([
   ['every item', items, () => true, 4],
 ])('counts an item that the provider did not answer: %s', async (_name, list, failed, unchecked) => {
   await run((i) => ({ stage3_judged_count: 2, judge_unavailable: failed(i) }), list);
-  expect(useMappingStore.getState().uncheckedItemCount).toBe(unchecked);
+  expect(useMappingStore.getState().uncheckedItems.length).toBe(unchecked);
 });
 
 it('drops the count when another session is resumed', async () => {
@@ -125,5 +125,53 @@ it('drops the count when another session is resumed', async () => {
     JSON.stringify({ state: { mappingResponse: { ...answer(items), total_items: 4 } }, version: 0 }),
   );
   await useMappingStore.persist.rehydrate();
-  expect(useMappingStore.getState().uncheckedItemCount).toBe(0);
+  expect(useMappingStore.getState().uncheckedItems.length).toBe(0);
+});
+
+describe('checkUncheckedItems', () => {
+  const sentItems = () =>
+    vi.mocked(fetchPipelineCandidates).mock.calls.flatMap(([batch]) => batch.map((i) => i.index));
+
+  it('sends only the items that the model did not check', async () => {
+    await runWithFailures(1);
+    await run((i) => ({ stage3_judged_count: 2, judge_unavailable: i.index === 3 }));
+    expect(useMappingStore.getState().uncheckedItems).toEqual([3]);
+
+    vi.mocked(fetchPipelineCandidates).mockClear().mockImplementation(async (batch) => ({
+      mapping: answer(batch),
+      pipeline_metadata: batch.map(
+        (i) => ({ item_index: i.index, stage3_judged_count: 5 }) as PipelineItemMetadata,
+      ),
+    }));
+    const { result } = renderHook(() => useMapping());
+    await act(() => result.current.checkUncheckedItems(items, llm));
+    expect(sentItems()).toEqual([3]);
+    const { uncheckedItems, pipelineMetadata, isPipelineEnhancing } = useMappingStore.getState();
+    expect(uncheckedItems).toEqual([]);
+    expect(isPipelineEnhancing).toBe(false);
+    // One entry per item: the second check replaces the first.
+    expect(pipelineMetadata?.map((m) => [m.item_index, m.stage3_judged_count])).toEqual([
+      [0, 2], [1, 2], [2, 2], [3, 5],
+    ]);
+  });
+
+  it('keeps the items that fail again', async () => {
+    await runWithFailures(1);
+    vi.mocked(fetchPipelineCandidates).mockRejectedValue(new Error('500'));
+    const { result } = renderHook(() => useMapping());
+    await act(() => result.current.checkUncheckedItems(many, llm));
+    expect(useMappingStore.getState().uncheckedItems).toEqual([1, 2]);
+    expect(useLLMStore.getState().configs.custom.connectionStatus).toBe('invalid');
+  });
+
+  it('knows what is left when the user stops a run', async () => {
+    const { result } = renderHook(() => useMapping());
+    let batches = 0;
+    vi.mocked(fetchPipelineCandidates).mockImplementation(async (batch) => {
+      if (++batches === 3) result.current.cancelBatchLoading();
+      return { mapping: answer(batch), pipeline_metadata: [] };
+    });
+    await act(() => result.current.loadPipelineCandidates(items, llm));
+    expect(useMappingStore.getState().uncheckedItems).toEqual([3]);
+  });
 });

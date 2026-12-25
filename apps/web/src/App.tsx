@@ -102,7 +102,7 @@ export function App() {
   const dismissStalePresetWarning = useDemoStore((s) => s.dismissStalePresetWarning);
   const { upload } = useFileUpload();
   const { itemCount, isTabular } = useTextDetection(textInput);
-  const { loadCandidates, loadPipelineCandidates, loadMissingItems, loadMandatoryFallback, searchCandidates, cancelBatchLoading } = useMapping();
+  const { loadCandidates, loadPipelineCandidates, loadMissingItems, checkUncheckedItems, loadMandatoryFallback, searchCandidates, cancelBatchLoading } = useMapping();
 
   // Fetch desktop auth token + hydrate known models on startup
   useEffect(() => {
@@ -629,6 +629,13 @@ export function App() {
       ? mappingState.totalItems - mappingState.mappingResponse.items.filter(Boolean).length
       : 0;
 
+  const uncheckedCount = isLoadingItems ? 0 : mappingState.uncheckedItems.length;
+  const handleCheckAgain = () => {
+    const llmConfig = resolveLlmConfig(llmState.activeProvider, llmState.configs, isDemoSession);
+    if (!parseResult || !llmConfig) setShowSettings(true);
+    else void checkUncheckedItems(parseResult.items, llmConfig, mandatoryBranches);
+  };
+
   const handleContinueAnyway = () => {
     llmWarningDismissed.current = true;
     setShowLlmWarning(false);
@@ -837,11 +844,21 @@ export function App() {
         )}
         {/* Always present: screen readers announce changes in a status that already exists. */}
         <div role="status">
-          {mappingState.uncheckedItemCount > 0 && (
-            <p className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-sm text-amber-800">
-              The model did not check {mappingState.uncheckedItemCount} of {mappingState.totalItems} items.
-              Those items show search matches only.
-            </p>
+          {uncheckedCount > 0 && (
+            <div className="flex items-center justify-center gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+              <p>
+                The model did not check {uncheckedCount} of {mappingState.totalItems} items.
+                Those items show search matches only.
+              </p>
+              {parseResult && (
+                <button
+                  onClick={handleCheckAgain}
+                  className="shrink-0 rounded border border-amber-300 px-2 py-1 font-medium hover:bg-amber-100"
+                >
+                  {llmStatus === 'connected' ? 'Check again' : 'Connect model'}
+                </button>
+              )}
+            </div>
           )}
         </div>
         {settingsModal}

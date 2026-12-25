@@ -24,10 +24,15 @@ const MAX_UNANSWERED_ITEMS = 2;
 /** One failed request can be one bad batch. Two in a row are the server. */
 const MAX_FAILED_REQUESTS = 2;
 
+/** True for an item that was sent to the LLM provider and got no answer. */
+function isUnanswered(item: PipelineItemMetadata): boolean {
+  return item.stage3_judged_count > 0 && !!item.judge_unavailable;
+}
+
 /** Count the judged items of a batch, and those the LLM provider answered. */
 function countAnswers(metadata: PipelineItemMetadata[]): { sent: number; answered: number } {
   const sent = metadata.filter((item) => item.stage3_judged_count > 0);
-  return { sent: sent.length, answered: sent.filter((item) => !item.judge_unavailable).length };
+  return { sent: sent.length, answered: sent.filter((item) => !isUnanswered(item)).length };
 }
 
 /**
@@ -123,6 +128,72 @@ export function useMapping() {
     [startMapping, appendMappingItems, setBatchLoading, setLoadingCandidates, setError, cancelBatchLoading],
   );
 
+  /** Send items to the model in batches, and add its answers to the results. */
+  const runPipeline = useCallback(
+    async (
+      items: ParseItem[],
+      llmConfig: PipelineRequestConfig,
+      branches: string[],
+      controller: AbortController,
+    ) => {
+      setPipelineEnhancing(true);
+
+      let offset = 0;
+      let step = 0;
+      let unanswered = 0;
+      let everAnswered = false;
+      let failedInARow = 0;
+      while (offset < items.length) {
+        const size = BATCH_SEQUENCE[Math.min(step, BATCH_SEQUENCE.length - 1)];
+        const batch = items.slice(offset, offset + size);
+        try {
+          const response = await fetchPipelineCandidates(batch, llmConfig, 0, 10, branches);
+          if (controller.signal.aborted) return;
+          const { sent, answered } = countAnswers(response.pipeline_metadata);
+          unanswered = answered > 0 ? 0 : unanswered + sent;
+          everAnswered ||= answered > 0;
+          if (unanswered >= MAX_UNANSWERED_ITEMS) {
+            // The server answers even when the provider does not. More batches would
+            // fail the same way, so say so and keep the keyword results.
+            useLLMStore.getState().setConnectionStatus(llmConfig.provider as LLMProviderType, 'invalid');
+            break;
+          }
+          failedInARow = 0;
+          appendMappingItems(response.mapping.items, response.pipeline_metadata);
+          // The server also answers for an item that the provider did not check.
+          const missed = new Set(
+            response.pipeline_metadata.filter(isUnanswered).map((item) => item.item_index),
+          );
+          const checked = new Set(
+            batch.map((item) => item.index).filter((index) => !missed.has(index)),
+          );
+          useMappingStore.setState(({ uncheckedItems }) => ({
+            uncheckedItems: uncheckedItems.filter((index) => !checked.has(index)),
+          }));
+        } catch (err) {
+          if (controller.signal.aborted) return;
+          // Pipeline enhancement failed — symbolic results remain. Not fatal.
+          console.warn('Pipeline enhancement error:', err);
+          // Mark provider as invalid if first batch fails
+          if (offset === 0) {
+            useLLMStore.getState().setConnectionStatus(llmConfig.provider as LLMProviderType, 'invalid');
+            break;
+          }
+          if (++failedInARow >= MAX_FAILED_REQUESTS) break;
+        }
+        offset += size;
+        step++;
+      }
+      // A list too short for the check above still has to report the failure.
+      if (unanswered > 0 && !everAnswered) {
+        useLLMStore.getState().setConnectionStatus(llmConfig.provider as LLMProviderType, 'invalid');
+      }
+      setPipelineEnhancing(false);
+      abortRef.current = null;
+    },
+    [appendMappingItems, setPipelineEnhancing],
+  );
+
   const loadPipelineCandidates = useCallback(
     async (items: ParseItem[], llmConfig: PipelineRequestConfig, mandatoryBranches?: string[]) => {
       // Cancel any in-flight batches from a previous run
@@ -145,6 +216,9 @@ export function useMapping() {
         const symbolicResponse = await fetchCandidates(firstBatch, 0, 10, branches, llmConfig);
         if (controller.signal.aborted) return;
         startMapping(symbolicResponse, items.length);
+        // Each batch below removes the items that the model checked, so a run that
+        // stops early leaves the right ones.
+        useMappingStore.setState({ uncheckedItems: items.map((item) => item.index) });
       } catch (err) {
         if (controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : 'Failed to load candidates');
@@ -179,63 +253,26 @@ export function useMapping() {
 
       // Phase 2: Enhance ALL items with LLM pipeline in background.
       // Symbolic results are already visible — pipeline upgrades scores and adds LLM-found candidates.
-      setPipelineEnhancing(true);
-
-      let pipelineOffset = 0;
-      let pipelineStep = 0;
-      let unanswered = 0;
-      let everAnswered = false;
-      let checkedItems = 0;
-      let failedInARow = 0;
-      while (pipelineOffset < items.length) {
-        if (controller.signal.aborted) break;
-
-        const size = BATCH_SEQUENCE[Math.min(pipelineStep, BATCH_SEQUENCE.length - 1)];
-        const batch = items.slice(pipelineOffset, pipelineOffset + size);
-        try {
-          const response = await fetchPipelineCandidates(batch, llmConfig, 0, 10, branches);
-          if (controller.signal.aborted) break;
-          const { sent, answered } = countAnswers(response.pipeline_metadata);
-          unanswered = answered > 0 ? 0 : unanswered + sent;
-          everAnswered ||= answered > 0;
-          if (unanswered >= MAX_UNANSWERED_ITEMS) {
-            // The server answers even when the provider does not. More batches would
-            // fail the same way, so say so and keep the keyword results.
-            useLLMStore.getState().setConnectionStatus(llmConfig.provider as LLMProviderType, 'invalid');
-            break;
-          }
-          // The server also answers for an item that the provider did not check.
-          checkedItems += batch.length - (sent - answered);
-          failedInARow = 0;
-          appendMappingItems(response.mapping.items, response.pipeline_metadata);
-        } catch (err) {
-          if (controller.signal.aborted) break;
-          // Pipeline enhancement failed — symbolic results remain. Not fatal.
-          console.warn('Pipeline enhancement error:', err);
-          // Mark provider as invalid if first batch fails
-          if (pipelineOffset === 0) {
-            useLLMStore.getState().setConnectionStatus(llmConfig.provider as LLMProviderType, 'invalid');
-            break;
-          }
-          if (++failedInARow >= MAX_FAILED_REQUESTS) break;
-        }
-        pipelineOffset += size;
-        pipelineStep++;
-      }
-      if (!controller.signal.aborted) {
-        useMappingStore.setState({ uncheckedItemCount: items.length - checkedItems });
-      }
-      // A list too short for the check above still has to report the failure.
-      if (!controller.signal.aborted && unanswered > 0 && !everAnswered) {
-        useLLMStore.getState().setConnectionStatus(llmConfig.provider as LLMProviderType, 'invalid');
-      }
-
-      // A cancelled run must not change the state of the run that replaced it.
-      if (controller.signal.aborted) return;
-      setPipelineEnhancing(false);
-      abortRef.current = null;
+      await runPipeline(items, llmConfig, branches, controller);
     },
-    [startMapping, appendMappingItems, setBatchLoading, setPipelineEnhancing, setLoadingCandidates, setError, cancelBatchLoading],
+    [startMapping, appendMappingItems, setBatchLoading, setLoadingCandidates, setError, cancelBatchLoading, runPipeline],
+  );
+
+  /** Send the items that the model did not check to it again. */
+  const checkUncheckedItems = useCallback(
+    async (items: ParseItem[], llmConfig: PipelineRequestConfig, mandatoryBranches?: string[]) => {
+      cancelBatchLoading();
+      const { uncheckedItems } = useMappingStore.getState();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      await runPipeline(
+        items.filter((item) => uncheckedItems.includes(item.index)),
+        llmConfig,
+        mandatoryBranches ?? [],
+        controller,
+      );
+    },
+    [cancelBatchLoading, runPipeline],
   );
 
   /**
@@ -325,5 +362,5 @@ export function useMapping() {
     [mergeSearchResults],
   );
 
-  return { loadCandidates, loadPipelineCandidates, loadMissingItems, loadMandatoryFallback, searchCandidates, cancelBatchLoading };
+  return { loadCandidates, loadPipelineCandidates, loadMissingItems, checkUncheckedItems, loadMandatoryFallback, searchCandidates, cancelBatchLoading };
 }

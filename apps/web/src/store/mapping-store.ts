@@ -67,8 +67,8 @@ interface MappingState {
   // Progressive batch loading
   loadedItemCount: number;
   isBatchLoading: boolean;
-  /** Items that the last run left without the model's check. */
-  uncheckedItemCount: number;
+  /** Indexes of the items that the last run left without the model's check. */
+  uncheckedItems: number[];
   batchLoadingError: string | null;
 
   // LLM enhancement state (symbolic results shown, pipeline enhancing in background)
@@ -248,7 +248,7 @@ export const useMappingStore = create<MappingState>()(
       searchFilterHashes: null,
       loadedItemCount: 0,
       isBatchLoading: false,
-      uncheckedItemCount: 0,
+      uncheckedItems: [],
       batchLoadingError: null,
       isPipelineEnhancing: false,
       autoSelections: {},
@@ -667,7 +667,7 @@ export const useMappingStore = create<MappingState>()(
           loadedItemCount: response.items.length,
           isBatchLoading: fullItemCount != null && fullItemCount > response.items.length,
           batchLoadingError: null,
-          uncheckedItemCount: 0,
+          uncheckedItems: [],
           isLoadingCandidates: false,
           error: null,
         });
@@ -718,7 +718,12 @@ export const useMappingStore = create<MappingState>()(
         // Merge pipeline metadata if provided
         let mergedMeta = existingMeta;
         if (pipelineMetadata) {
-          mergedMeta = [...(existingMeta || []), ...pipelineMetadata];
+          // A second check of an item replaces what the first one reported.
+          const again = new Set(pipelineMetadata.map((m) => m.item_index));
+          mergedMeta = [
+            ...(existingMeta || []).filter((m) => !again.has(m.item_index)),
+            ...pipelineMetadata,
+          ];
         }
 
         set({
@@ -768,7 +773,7 @@ export const useMappingStore = create<MappingState>()(
           isBatchLoading: false,
           batchLoadingError: null,
           isPipelineEnhancing: false,
-          uncheckedItemCount: 0,
+          uncheckedItems: [],
           isLoadingCandidates: false,
           error: null,
         });
@@ -794,6 +799,7 @@ export const useMappingStore = create<MappingState>()(
         suggestionQueue: state.suggestionQueue,
         reviewQueue: state.reviewQueue,
         loadedItemCount: state.loadedItemCount,
+        uncheckedItems: state.uncheckedItems,
       }),
       merge: (persisted, current) => {
         const p = persisted as Partial<MappingState> | undefined;
@@ -815,7 +821,7 @@ export const useMappingStore = create<MappingState>()(
           error: null,
           // On recovery, batch loading is no longer in progress
           isBatchLoading: false,
-          uncheckedItemCount: 0,
+          uncheckedItems: p.uncheckedItems ?? [],
           batchLoadingError: null,
           loadedItemCount: p.loadedItemCount ?? (p.mappingResponse?.items?.filter(Boolean).length ?? 0),
         };

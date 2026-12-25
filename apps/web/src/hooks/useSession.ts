@@ -249,7 +249,7 @@ export function loadSessionFromObject(data: unknown, onAccepted?: () => void): S
       pipelineMetadata: session.pipeline_metadata ?? null,
       suggestionQueue: session.suggestion_queue ?? [],
       reviewQueue: session.review_queue ?? [],
-      uncheckedItemCount: 0,
+      uncheckedItems: [],
     });
   }
 
