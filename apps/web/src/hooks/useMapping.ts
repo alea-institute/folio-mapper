@@ -268,17 +268,17 @@ export function useMapping() {
     [mergeFallbackResults],
   );
 
+  /** Returns the number of matches. */
   const searchCandidates = useCallback(
     async (query: string, itemIndex: number, llmConfig?: PipelineRequestConfig | null) => {
       const syntheticItem: ParseItem = { text: query, index: 0, ancestry: [] };
 
-      if (llmConfig) {
-        const response = await fetchPipelineCandidates([syntheticItem], llmConfig, 0, 10);
-        mergeSearchResults(itemIndex, response.mapping);
-      } else {
-        const response = await fetchCandidates([syntheticItem], 0, 10);
-        mergeSearchResults(itemIndex, response);
-      }
+      const response = llmConfig
+        ? (await fetchPipelineCandidates([syntheticItem], llmConfig, 0, 10)).mapping
+        : await fetchCandidates([syntheticItem], 0, 10);
+      mergeSearchResults(itemIndex, response);
+      const groups = response.items[0]?.branch_groups ?? [];
+      return groups.reduce((sum, g) => sum + g.candidates.length, 0);
     },
     [mergeSearchResults],
   );

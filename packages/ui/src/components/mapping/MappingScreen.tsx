@@ -66,7 +66,8 @@ interface MappingScreenProps {
   onDefaultTopNChange: (value: number) => void;
   onSetBranchSortMode: (mode: BranchSortMode) => void;
   onSetCustomBranchOrder: (order: string[]) => void;
-  onSearch: (query: string) => Promise<void>;
+  /** Returns what to tell the user when the search changed nothing on screen. */
+  onSearch: (query: string) => Promise<string | null>;
   isSearching: boolean;
   onSetNote: (itemIndex: number, text: string) => void;
   onStatusFilterChange: (filter: StatusFilter) => void;
@@ -188,6 +189,7 @@ export function MappingScreen({
 }: MappingScreenProps) {
   const [showBranchOptions, setShowBranchOptions] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchMessage, setSearchMessage] = useState<{ itemIndex: number; text: string } | null>(null);
   const [expandAllSignal, setExpandAllSignal] = useState(0);
   const [collapseAllSignal, setCollapseAllSignal] = useState(0);
   const [expandOneLevelSignal, setExpandOneLevelSignal] = useState(0);
@@ -274,8 +276,8 @@ export function MappingScreen({
           const isMandatory = branchStates[g.branch] === 'mandatory';
           const sorted = [...g.candidates].sort((a, b) => b.score - a.score);
           let candidates: typeof sorted;
-          if (showAll) {
-            candidates = sorted;
+          if (showAll || (searchFilterSet && !isMandatory)) {
+            candidates = sorted; // The search filter below replaces the cutoff.
           } else if (isMandatory) {
             const branchLimit = Math.max(safeTopN, 3);
             candidates = sorted.slice(0, branchLimit);
@@ -349,6 +351,11 @@ export function MappingScreen({
               <div className="rounded-lg border-2 border-blue-200 bg-blue-50 p-3">
                 <PrescanDisplay itemText={currentItem.item_text} segments={prescanSegments ?? null} />
               </div>
+              {searchMessage?.itemIndex === currentItemIndex && (
+                <p role="status" className="mt-2 text-xs text-amber-800">
+                  {searchMessage.text}
+                </p>
+              )}
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <form
                   className="flex items-center gap-1"
@@ -356,7 +363,9 @@ export function MappingScreen({
                     e.preventDefault();
                     const q = searchQuery.trim();
                     if (!q || isSearching) return;
-                    await onSearch(q);
+                    setSearchMessage(null);
+                    const text = await onSearch(q);
+                    setSearchMessage(text ? { itemIndex: currentItemIndex, text } : null);
                   }}
                 >
                   <input
@@ -364,6 +373,7 @@ export function MappingScreen({
                     value={searchQuery}
                     onChange={(e) => {
                       setSearchQuery(e.target.value);
+                      setSearchMessage(null);
                       // Clear filter when user edits the search term
                       if (searchFilterHashes && onClearSearchFilter) onClearSearchFilter();
                     }}
