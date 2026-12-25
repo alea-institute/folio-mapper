@@ -133,12 +133,7 @@ function registerLlamafileIPC(): void {
 
   ipcMain.handle("llamafile:set-active-model", async (_event, modelId: string) => {
     if (!llamafileManager) throw new Error("Llamafile manager not initialized");
-    llamafileManager.setActiveModel(modelId);
-    // Restart llamafile if currently running
-    const status = llamafileManager.getStatus();
-    if (status.state === "ready") {
-      await llamafileManager.restart();
-    }
+    await llamafileManager.activateModel(modelId);
   });
 
   ipcMain.handle("llamafile:get-active-model", () => {
@@ -155,7 +150,8 @@ async function confirmWithoutSessions(): Promise<boolean> {
     detail:
       "Another program is using the network port that FOLIO Mapper keeps for itself. " +
       "Your sessions are safe. To see them, quit, close the other program or restart " +
-      "your computer, and open FOLIO Mapper again.",
+      "your computer, and open FOLIO Mapper again. If you open without them, " +
+      "the work you do now will not be there next time.",
     buttons: ["Quit", "Open Without Them"],
     defaultId: 0,
     cancelId: 0,

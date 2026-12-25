@@ -282,6 +282,7 @@ export function LLMSettings({
                 {llamafileModels && llamafileModels.length > 0 && onDownloadModel && onDeleteModel && onSetActiveModel && (
                   <LlamafileModelPicker
                     models={llamafileModels}
+                    stopped={llamafileStatus?.state === 'error'}
                     onDownload={onDownloadModel}
                     onDelete={onDeleteModel}
                     onSetActive={onSetActiveModel}

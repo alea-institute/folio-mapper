@@ -7,6 +7,8 @@ function formatSize(bytes: number): string {
 
 interface LlamafileModelPickerProps {
   models: ModelStatus[];
+  /** The local model does not run, so offer to start the active one. */
+  stopped?: boolean;
   onDownload: (modelId: string) => void;
   onDelete: (modelId: string) => void;
   onSetActive: (modelId: string) => void;
@@ -14,6 +16,7 @@ interface LlamafileModelPickerProps {
 
 export function LlamafileModelPicker({
   models,
+  stopped = false,
   onDownload,
   onDelete,
   onSetActive,
@@ -34,6 +37,7 @@ export function LlamafileModelPicker({
           <ModelCard
             key={model.id}
             model={model}
+            stopped={stopped}
             onDownload={onDownload}
             onDelete={onDelete}
             onSetActive={onSetActive}
@@ -46,11 +50,13 @@ export function LlamafileModelPicker({
 
 function ModelCard({
   model,
+  stopped,
   onDownload,
   onDelete,
   onSetActive,
 }: {
   model: ModelStatus;
+  stopped: boolean;
   onDownload: (id: string) => void;
   onDelete: (id: string) => void;
   onSetActive: (id: string) => void;
@@ -89,6 +95,15 @@ function ModelCard({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          {model.downloaded && model.active && stopped && (
+            <button
+              onClick={() => onSetActive(model.id)}
+              className="rounded bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100"
+              aria-label={`Start ${model.name}`}
+            >
+              Start
+            </button>
+          )}
           {model.downloaded && !model.active && (
             <>
               <button
