@@ -183,18 +183,24 @@ function InputTreeNode({
   onSelect,
   mappingResponse,
   selections,
+  branchStates,
 }: {
   node: InputHierarchyNode;
   selectedIndex: number | null;
   onSelect: (index: number) => void;
   mappingResponse: MappingResponse;
   selections: Record<number, string[]>;
+  branchStates: Record<string, BranchState>;
 }) {
   const [expanded, setExpanded] = useState(true);
   const isLeaf = node.item_index !== null;
   const isSelected = isLeaf && node.item_index === selectedIndex;
   const conceptCount = isLeaf
-    ? (selections[node.item_index!] || []).length
+    ? selectedCandidates(
+        mappingResponse.items.find((item) => item?.item_index === node.item_index),
+        selections[node.item_index!] ?? [],
+        branchStates,
+      ).length
     : 0;
 
   return (
@@ -243,6 +249,7 @@ function InputTreeNode({
             onSelect={onSelect}
             mappingResponse={mappingResponse}
             selections={selections}
+            branchStates={branchStates}
           />
         ))}
     </div>
@@ -269,8 +276,9 @@ export function MappingsView({
     () => selectedItemIndex === null ? [] : selectedCandidates(
       mappingResponse.items.find((i) => i?.item_index === selectedItemIndex),
       selections[selectedItemIndex] ?? [],
+      branchStates,
     ),
-    [selectedItemIndex, mappingResponse, selections],
+    [selectedItemIndex, mappingResponse, selections, branchStates],
   );
   const branchGroups = groupByBranch(selectedConcepts);
 
@@ -454,6 +462,7 @@ export function MappingsView({
                 }}
                 mappingResponse={mappingResponse}
                 selections={selections}
+                branchStates={branchStates}
               />
             ))
           )}
@@ -481,7 +490,6 @@ export function MappingsView({
           ) : (
             Object.entries(branchGroups).map(([branch, concepts]) => {
               const color = concepts[0]?.branch_color || '#6b7280';
-              if (branchStates[branch] === 'excluded') return null;
               const tree = buildOutputTree(concepts);
               return (
                 <div key={branch} className="mb-3">

@@ -13,7 +13,7 @@ import type {
   SuggestionEntry,
   ReviewEntry,
 } from '@folio-mapper/core';
-import { DEFAULT_BRANCH_ORDER, fetchConcept, computeScoreCutoff, selectVisibleCandidates } from '@folio-mapper/core';
+import { DEFAULT_BRANCH_ORDER, fetchConcept, computeScoreCutoff, selectedCandidates, selectVisibleCandidates } from '@folio-mapper/core';
 import { CandidatePanel } from './CandidatePanel';
 import { DetailPanel } from './DetailPanel';
 import { MappingToolbar } from './MappingToolbar';
@@ -210,6 +210,10 @@ export function MappingScreen({
 
   const currentItem: ItemMappingResult | undefined = mappingResponse.items[currentItemIndex];
   const currentSelections = selections[currentItemIndex] || [];
+  // What the exports contain: an excluded branch keeps its ticks, but adds nothing.
+  const mappedHashes = selectedCandidates(currentItem, currentSelections, branchStates).map(
+    (c) => c.iri_hash,
+  );
 
   // Sort branch groups by selected mode
   const sortedBranchGroups = currentItem
@@ -608,9 +612,9 @@ export function MappingScreen({
                   <h2 className="text-[11px] font-bold uppercase tracking-wider text-gray-600">
                     Current Selection(s)
                   </h2>
-                  {currentSelections.length > 0 && (
+                  {mappedHashes.length > 0 && (
                     <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-blue-500 px-1.5 text-xs font-bold text-white">
-                      {currentSelections.length}
+                      {mappedHashes.length}
                     </span>
                   )}
                 </div>
@@ -618,7 +622,7 @@ export function MappingScreen({
               <div className="min-h-0 flex-1 overflow-y-auto p-4">
                 <SelectionTree
                   branchGroups={sortedBranchGroups}
-                  selectedIriHashes={currentSelections}
+                  selectedIriHashes={mappedHashes}
                   selectedCandidateIri={selectedCandidateIri}
                   onSelectForDetail={(iriHash) => onSelectForDetail(iriHash)}
                 />

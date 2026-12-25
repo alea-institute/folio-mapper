@@ -53,3 +53,10 @@ it('returns a concept once when an older session holds it in two branches', () =
   const twice = { ...item, branch_groups: [group, { ...group, branch: 'Service' }] };
   expect(selectedCandidates(twice, ['Rcomp'])).toEqual([candidate]);
 });
+
+it('leaves out an excluded branch, and brings it back when the user includes it', () => {
+  const select = (state: 'excluded' | 'normal') =>
+    selectedCandidates(item, ['Rcomp', 'Rlabor'], { 'Area of Law': state }).map((c) => c.iri_hash);
+  expect(select('excluded')).toEqual([]);
+  expect(select('normal')).toEqual(['Rcomp', 'Rlabor']);
+});

@@ -32,7 +32,11 @@ function buildExportRows(): ExportRow[] {
     const selectedHashes = mapping.selections[item.item_index] || [];
     const parseItem = input.parseResult?.items[item.item_index];
 
-    const selectedConcepts: ExportConcept[] = selectedCandidates(item, selectedHashes).map((c) => ({
+    const selectedConcepts: ExportConcept[] = selectedCandidates(
+      item,
+      selectedHashes,
+      mapping.branchStates,
+    ).map((c) => ({
       label: c.label,
       iri: c.iri,
       iri_hash: c.iri_hash,
