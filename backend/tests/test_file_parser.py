@@ -375,6 +375,7 @@ def test_parse_at_tabular_dimension_limits(extension, monkeypatch):
         "sheets": None,
         "sheet": None,
         "hidden_columns": None,
+        "title": None,
     }
 
 
@@ -619,3 +620,52 @@ def test_a_sheet_with_only_hidden_columns_is_still_read():
 
     assert [item.text for item in result.items] == ["Bankruptcy", "Tax Law"]
     assert result.hidden_columns is None
+
+
+@pytest.mark.parametrize("layout", ["blank row", "merged cells", "CSV"])
+def test_a_title_above_the_table_is_not_an_item(layout):
+    table = [["Practice Area", "Partner"], ["Bankruptcy", "A. Lee"], ["Tax Law", "R. Rao"], ["Antitrust", "M. Wu"]]
+    title = ["Lowell LLP Practice Areas", ""]
+    if layout == "CSV":
+        content = "\n".join(",".join(row) for row in [title, ["", ""], *table]).encode()
+        result = parse_file(content, "list.csv")
+    else:
+        workbook = Workbook()
+        for row in [title, *([[]] if layout == "blank row" else []), *table]:
+            workbook.active.append([cell or None for cell in row])
+        if layout == "merged cells":
+            workbook.active.merge_cells("A1:B1")
+        with BytesIO() as buffer:
+            workbook.save(buffer)
+            result = parse_file(buffer.getvalue(), "list.xlsx")
+
+    assert [item.text for item in result.items] == ["Bankruptcy", "Tax Law", "Antitrust"]
+    assert (result.title, result.headers) == ("Lowell LLP Practice Areas", ["Practice Area", "Partner"])
+
+
+@pytest.mark.parametrize(
+    ("rows", "items"),
+    [
+        ("Bankruptcy,\nTax Law,R. Rao\nAntitrust,M. Wu\nAppeals,A. Lee", ["Bankruptcy", "Tax Law", "Antitrust", "Appeals"]),
+        ("Bankruptcy\n\nTax Law\nAntitrust\nAppeals", ["Bankruptcy", "Tax Law", "Antitrust", "Appeals"]),
+    ],
+    ids=["no blank row", "one column"],
+)
+def test_a_lone_first_cell_without_a_table_stays_an_item(rows, items):
+    result = parse_file(rows.encode(), "list.csv")
+    assert ([item.text for item in result.items], result.title) == (items, None)
+
+
+def test_a_title_over_a_hidden_column_is_not_its_name():
+    rows = [["Practice Areas"], ["ID", "Practice", "Lead"], [1, "Bankruptcy", "A. Lee"], [2, "Tax Law", "R. Rao"]]
+    workbook = Workbook()
+    for row in rows:
+        workbook.active.append(row)
+    workbook.active.merge_cells("A1:C1")
+    workbook.active.column_dimensions["A"].hidden = True
+    with BytesIO() as buffer:
+        workbook.save(buffer)
+        result = parse_file(buffer.getvalue(), "list.xlsx")
+
+    assert [item.text for item in result.items] == ["Bankruptcy", "Tax Law"]
+    assert (result.title, result.hidden_columns) == ("Practice Areas", ["ID"])

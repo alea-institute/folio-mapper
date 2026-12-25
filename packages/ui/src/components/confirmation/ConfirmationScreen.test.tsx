@@ -220,16 +220,17 @@ describe('ConfirmationScreen', () => {
     });
   });
 
-  it('names the hidden columns that it left out', () => {
+  it('names the title and the hidden columns that it left out', () => {
     const noop = () => {};
     render(
       <ConfirmationScreen
-        result={{ ...flatResult, hidden_columns: ['ID', 'Old name'] }}
+        result={{ ...flatResult, hidden_columns: ['ID', 'Old name'], title: 'Practice Areas 2026' }}
         onEdit={noop}
         onContinue={noop}
         onTreatAsFlat={noop}
       />,
     );
     expect(screen.getByText(/We left out hidden columns/)).toHaveTextContent('ID, Old name');
+    expect(screen.getByText(/We left out the title/)).toHaveTextContent('Practice Areas 2026');
   });
 });

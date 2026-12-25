@@ -37,3 +37,5 @@ class ParseResult(BaseModel):
     sheet: str | None = None
     # Names of the columns that the author of a workbook hid. They are left out.
     hidden_columns: list[str] | None = None
+    # A title above the table. It is not an item.
+    title: str | None = None
