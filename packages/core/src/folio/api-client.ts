@@ -3,6 +3,7 @@ import type { BranchInfo, ConceptDetail, FolioCandidate, FolioStatus, MandatoryF
 import type { EntityGraphResponse } from './graph-types';
 import type { PipelineRequestConfig } from '../pipeline/api-client';
 import { baseHeaders, buildAuthHeaders } from '../auth';
+import { fetchWithRetry } from '../retry';
 
 const BASE_URL = '/api/mapping';
 
@@ -13,7 +14,7 @@ export async function fetchCandidates(
   mandatoryBranches?: string[],
   llmConfig?: PipelineRequestConfig | null,
 ): Promise<MappingResponse> {
-  const res = await fetch(`${BASE_URL}/candidates`, {
+  const res = await fetchWithRetry(`${BASE_URL}/candidates`, {
     method: 'POST',
     headers: llmConfig?.api_key ? buildAuthHeaders(llmConfig.api_key) : baseHeaders(),
     body: JSON.stringify({
