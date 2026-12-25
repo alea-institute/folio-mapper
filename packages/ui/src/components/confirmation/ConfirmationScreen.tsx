@@ -11,6 +11,8 @@ interface ConfirmationScreenProps {
   onIncludeHeaderRow?: () => void;
   /** Reads the list again with the items in another column. Absent once the source is gone. */
   onChooseColumn?: (column: number) => void;
+  /** Reads the list again from another sheet. Absent once the file is gone. */
+  onChooseSheet?: (sheet: string) => void;
   isLoading?: boolean;
   error?: string | null;
   /** A review that already exists: of exactly these items, or of other ones. */
@@ -29,6 +31,7 @@ export function ConfirmationScreen({
   onTreatAsFlat,
   onIncludeHeaderRow,
   onChooseColumn,
+  onChooseSheet,
   isLoading,
   error,
   existingReview,
@@ -36,6 +39,7 @@ export function ConfirmationScreen({
 }: ConfirmationScreenProps) {
   const headers = result.headers?.filter(Boolean) ?? [];
   const columns = result.columns ?? [];
+  const sheets = result.sheets ?? [];
   const canResume = existingReview === 'same-items' && onResumeReview;
   return (
     // While another column is read, no action may use the items it is about to replace.
@@ -43,6 +47,29 @@ export function ConfirmationScreen({
       <h2 className="mb-1 text-lg font-medium text-gray-900">Confirm your input</h2>
       {result.source_filename && (
         <p className="mb-4 text-sm text-gray-500">Source: {result.source_filename}</p>
+      )}
+
+      {sheets.length > 1 && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 text-sm text-gray-700" role="group" aria-label="Sheet">
+          <span aria-hidden="true">Sheet</span>
+          {sheets.map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={name === result.sheet}
+              disabled={!onChooseSheet}
+              onClick={() => name !== result.sheet && onChooseSheet?.(name)}
+              className={`max-w-full truncate rounded border px-2 py-1 ${
+                name === result.sheet
+                  ? 'border-blue-600 bg-blue-50 font-medium text-blue-700'
+                  : 'border-gray-300 bg-white hover:bg-gray-50 disabled:text-gray-500'
+              }`}
+            >
+              {name}
+            </button>
+          ))}
+          {!onChooseSheet && <span className="text-gray-500">To use another sheet, load the file again.</span>}
+        </div>
       )}
 
       {headers.length > 0 && (

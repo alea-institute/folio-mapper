@@ -32,3 +32,6 @@ class ParseResult(BaseModel):
     # An outline uses every column, so it has no label column.
     columns: list[str] | None = None
     label_column: int | None = None
+    # Set when a workbook shows several sheets, so the user can pick the one with the list.
+    sheets: list[str] | None = None
+    sheet: str | None = None

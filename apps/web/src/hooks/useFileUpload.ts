@@ -6,12 +6,12 @@ export function useFileUpload() {
   const { setSelectedFile, setParseResult, setLoading, setError } = useInputStore();
 
   const upload = useCallback(
-    async (file: File, column?: number) => {
+    async (file: File, column?: number, sheet?: string | null) => {
       setSelectedFile(file);
       setLoading(true);
 
       try {
-        const result = await parseFile(file, column);
+        const result = await parseFile(file, column, sheet);
         setParseResult(result);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Upload failed');
