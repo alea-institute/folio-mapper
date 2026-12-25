@@ -193,17 +193,17 @@ export function App() {
   const saveFailed = useSaveStatus((s) => s.failed);
   const sessionUnreadable = useSaveStatus((s) => s.unreadable);
 
-  // Toast banner on valid → invalid transition
+  // Toast banner on valid → invalid transition. Any later change of status ends it.
   const [showDisconnectToast, setShowDisconnectToast] = useState(false);
   const prevConnectionStatus = useRef(activeConfig?.connectionStatus);
   useEffect(() => {
     const current = activeConfig?.connectionStatus;
-    if (prevConnectionStatus.current === 'valid' && current === 'invalid') {
-      setShowDisconnectToast(true);
-      const timer = setTimeout(() => setShowDisconnectToast(false), 6000);
-      return () => clearTimeout(timer);
-    }
+    const lost = prevConnectionStatus.current === 'valid' && current === 'invalid';
     prevConnectionStatus.current = current;
+    setShowDisconnectToast(lost);
+    if (!lost) return;
+    const timer = setTimeout(() => setShowDisconnectToast(false), 6000);
+    return () => clearTimeout(timer);
   }, [activeConfig?.connectionStatus]);
 
   // Session persistence
