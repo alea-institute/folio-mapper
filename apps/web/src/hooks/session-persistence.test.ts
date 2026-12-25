@@ -95,6 +95,19 @@ describe('tab identity', () => {
     expect(registry()).toMatchObject([{ totalNodes: 1, sourceFile: 'Pasted text' }]);
   });
 
+  it('opens and saves on plain HTTP, where browsers offer no randomUUID', async () => {
+    vi.stubGlobal('crypto', {
+      getRandomValues: (bytes: Uint8Array) => bytes.fill(++ids),
+    });
+    const first = await openTab();
+    const second = await openTab();
+    first.input.getState().setTextInput('first');
+    second.input.getState().setTextInput('second');
+    saveInterval();
+    expect((await openTab(first.session)).input.getState().textInput).toBe('first');
+    expect((await openTab(second.session)).input.getState().textInput).toBe('second');
+  });
+
   it('keeps the work of two ordinary tabs apart', async () => {
     const first = await openTab();
     const second = await openTab();

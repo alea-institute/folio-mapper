@@ -6,6 +6,7 @@ import { activeTabId, useMappingStore } from '../store/mapping-store';
 import { useLLMStore } from '../store/llm-store';
 import {
   PLACEHOLDER_TAB_ID,
+  createTabId,
   tabIdentity,
   mappingKeyFor,
   inputKeyFor,
@@ -30,7 +31,7 @@ function setActiveSession(tabId: string): void {
  * earlier version left under those keys moves to the new identity.
  */
 function claimIdentity(): void {
-  const tabId = crypto.randomUUID();
+  const tabId = createTabId();
   const newKeys = [mappingKeyFor(tabId), inputKeyFor(tabId)];
   const data = PLACEHOLDER_KEYS.map((key) => localStorage.getItem(key));
   // removeItem also cancels a write to the placeholder that is still waiting.
@@ -79,7 +80,7 @@ function adoptSession(srcTabId: string): void {
   flushSessionStorage();
 
   const source = readRegistry().find((r) => r.tabId === srcTabId);
-  const newTabId = crypto.randomUUID();
+  const newTabId = createTabId();
   copySessionData(srcTabId, newTabId);
 
   // Clear any pre-resolve placeholder sink left from the D-07 fallback path.
