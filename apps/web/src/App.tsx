@@ -82,6 +82,7 @@ export function App() {
     setError,
     goToInput,
     treatAsFlatList,
+    includeHeaderRow,
     setScreen,
     reset: resetInput,
   } = useInputStore();
@@ -612,6 +613,19 @@ export function App() {
     setShowSettings(true);
   };
 
+  // "Edit" keeps the review, so the confirmation screen can lead back to it.
+  const reviewed = mappingState.mappingResponse;
+  const existingReview =
+    !reviewed || !parseResult
+      ? null
+      : reviewed.total_items === parseResult.items.length &&
+          parseResult.items.every((item, i) => {
+            const result = reviewed.items[i];
+            return !result || result.item_text === item.text;
+          })
+        ? 'same-items'
+        : 'other-items';
+
   const handleEditFromMapping = () => {
     setScreen('confirming');
   };
@@ -1100,6 +1114,9 @@ export function App() {
             onEdit={goToInput}
             onContinue={handleContinue}
             onTreatAsFlat={treatAsFlatList}
+            onIncludeHeaderRow={includeHeaderRow}
+            existingReview={existingReview}
+            onResumeReview={() => setScreen('mapping')}
           />
           {showLlmWarning && (
             <div className="mt-4 w-full max-w-2xl mx-auto rounded-lg border border-amber-300 bg-amber-50 p-4">

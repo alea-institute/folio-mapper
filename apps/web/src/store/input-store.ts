@@ -21,6 +21,7 @@ interface InputState {
   setError: (error: string | null) => void;
   goToInput: () => void;
   treatAsFlatList: () => void;
+  includeHeaderRow: () => void;
   reset: () => void;
 }
 
@@ -75,6 +76,17 @@ export const useInputStore = create<InputState>()(
             })),
           },
         });
+      },
+
+      includeHeaderRow: () => {
+        const { parseResult } = get();
+        const text = parseResult?.headers?.find(Boolean);
+        if (!parseResult || parseResult.format !== 'flat' || !text) return;
+
+        const items = [{ text, index: 0, ancestry: [] }, ...parseResult.items].map(
+          (item, index) => ({ ...item, index }),
+        );
+        set({ parseResult: { ...parseResult, headers: null, items, total_items: items.length } });
       },
 
       reset: () =>
