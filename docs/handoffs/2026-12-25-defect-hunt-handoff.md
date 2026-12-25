@@ -4,7 +4,7 @@ Date: 2026-12-25. Path: `docs/handoffs/2026-12-25-defect-hunt-handoff.md`. There
 
 ## State
 
-Twenty-five pull requests are open, one per cause. None is merged. Each body holds its decisions, test counts, and head SHA. A local trial merge of these and the earlier open code pull requests passed every suite: API 833, core 58, ui 83, web 241, desktop 38, and browser 56 tests. 31 API tests skip, because `faiss` and `spacy` are optional.
+Twenty-four pull requests with code are open, one per cause. None is merged. Each body holds its decisions, test counts, and head SHA. A local trial merge of these and the earlier open code pull requests passed every suite: API 833, core 58, ui 83, web 241, desktop 38, and browser 56 tests. 31 API tests skip, because `faiss` and `spacy` are optional.
 
 CI runs on pull requests into `main` alone. It passed on #67, #74, #75, #79, and #82. The stacked ones have only the local runs so far.
 
