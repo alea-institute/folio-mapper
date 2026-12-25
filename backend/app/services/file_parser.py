@@ -5,6 +5,7 @@ import io
 from codecs import BOM_UTF16_BE, BOM_UTF16_LE, BOM_UTF32_BE, BOM_UTF32_LE
 from collections.abc import Iterable, Sequence
 from contextlib import closing
+from itertools import islice
 from pathlib import Path
 from zipfile import BadZipFile
 from zlib import error as ZlibError
@@ -26,6 +27,8 @@ MAX_ROWS = 50_000
 MAX_COLUMNS = 50
 # Blank formatted cells are skipped, but a sheet made of them must not run without end.
 MAX_SCANNED_CELLS = 25_000_000
+# Enough rows to tell a delimiter from punctuation inside labels.
+_DELIMITER_SAMPLE_ROWS = 1_000
 
 
 def detect_headers(rows: list[list[str]]) -> tuple[list[str] | None, list[list[str]]]:
@@ -158,6 +161,30 @@ def _validate_row_dimensions(row_number: int, column_count: int) -> None:
         )
 
 
+def _unmarked_utf16(content: bytes) -> str | None:
+    """Decode UTF-16 that lacks a byte-order mark, or return None for other bytes.
+
+    Such text holds a zero byte beside each basic character, always on the same side.
+    """
+    zeros = content.count(0)
+    if not zeros or len(content) % 2:
+        return None
+    if zeros < len(content) / 5:
+        # Few zeros mean another script, or a stray zero in valid UTF-8.
+        try:
+            content.decode("utf-8")
+            return None
+        except UnicodeDecodeError:
+            pass
+    second_byte_zeros = content[1::2].count(0) / zeros
+    if 0.2 < second_byte_zeros < 0.8:
+        return None
+    try:
+        return content.decode("utf-16-le" if second_byte_zeros >= 0.8 else "utf-16-be")
+    except UnicodeDecodeError:
+        return None
+
+
 def _decode_text(content: bytes) -> str:
     """Honor a Unicode BOM before trying the legacy text encodings."""
     # The UTF-32 LE BOM begins with the UTF-16 LE BOM, so test the longer one first.
@@ -172,10 +199,18 @@ def _decode_text(content: bytes) -> str:
         except UnicodeDecodeError as exc:
             raise ValueError("Unable to decode file with supported encodings") from exc
 
+    unmarked = _unmarked_utf16(content)
+    if unmarked is not None:
+        return unmarked
+
     try:
         return content.decode("utf-8-sig")
     except UnicodeDecodeError:
         pass
+    if 0 in content:
+        raise ValueError(
+            "This is not a text file. If it is a spreadsheet, save it as .xlsx and upload it again."
+        )
     try:
         # Windows programs save curly quotes, dashes, and ellipses in this encoding.
         return content.decode("cp1252")
@@ -183,15 +218,41 @@ def _decode_text(content: bytes) -> str:
         return content.decode("latin-1")
 
 
+def _fits(text: str, delimiter: str) -> bool:
+    """True if the delimiter splits every sampled row into the same number of columns."""
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True)
+    try:
+        widths = {len(row) for row in islice(reader, _DELIMITER_SAMPLE_ROWS) if any(row)}
+    except csv.Error:
+        return False
+    return len(widths) == 1 and widths.pop() > 1
+
+
+def _csv_delimiter(text: str) -> tuple[str, str]:
+    """Return a CSV file's delimiter and its text without Excel's "sep=" line."""
+    first, newline, rest = text.partition("\n")
+    marker = first.strip()
+    if newline and len(marker) == 5 and marker.lower().startswith("sep="):
+        return marker[4], rest
+    # Excel writes semicolons where the comma is the decimal sign.
+    others = [delimiter for delimiter in (";", "\t") if delimiter in text]
+    if others and not _fits(text, ","):
+        for delimiter in others:
+            if _fits(text, delimiter):
+                return delimiter, text
+    return ",", text
+
+
 def _read_csv(content: bytes, delimiter: str = ",") -> list[list[str]]:
     """Read CSV/TSV content and validate each row."""
-    reader = csv.reader(
-        io.StringIO(_decode_text(content), newline=""), delimiter=delimiter, strict=True
-    )
+    file_type = "TSV" if delimiter == "\t" else "CSV"
+    text = _decode_text(content)
+    if file_type == "CSV":
+        delimiter, text = _csv_delimiter(text)
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True)
     try:
         return _collect_rows(reader)
     except csv.Error as exc:
-        file_type = "TSV" if delimiter == "\t" else "CSV"
         location = f" at line {reader.line_num}" if reader.line_num else ""
         raise ValueError(f"Invalid {file_type}{location}: {exc}.") from exc
 
