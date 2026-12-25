@@ -104,15 +104,14 @@ class _PairFilter:
         if scorer is not fuzz.WRatio:
             return part_reaches(cutoff)
 
-        # WRatio compares whole texts of similar length, and otherwise takes 0.9 of
-        # the score for a part, or 0.6 when one text is over 8 times as long.
+        # WRatio always compares the whole texts. When one is at least 1.5 times as
+        # long, it also takes 0.9 of the score for a part, or 0.6 when one text is
+        # over 8 times as long. The best score counts, so either way is enough.
         whole = shared >= (query_pairs + self._pair_counts) / 2 - 1.5 * edits(
             cutoff, self._lengths + len(query)
         )
-        part = part_reaches(cutoff / 0.9)
-        return np.where(longer < 1.5 * shorter, whole, part) & (
-            (longer <= 8 * shorter) | (cutoff <= 60)
-        )
+        has_part = (longer >= 1.5 * shorter) & ((longer <= 8 * shorter) | (cutoff <= 60))
+        return whole | (has_part & part_reaches(cutoff / 0.9))
 
 
 class _FuzzyIndex:

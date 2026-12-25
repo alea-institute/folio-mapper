@@ -2,6 +2,7 @@
 
 import asyncio
 import random
+import string
 import time
 from unittest.mock import patch
 
@@ -129,6 +130,31 @@ def test_skipping_texts_does_not_change_the_result(varied_texts, scorer):
             query, index._reachable(query, cutoff), scorer=scorer, limit=25, score_cutoff=cutoff
         )
         assert [(i, s) for _, s, i in found] == [(i, s) for _, s, i in everything], query
+
+
+@pytest.mark.parametrize(
+    "query, text, score",
+    [("esg", "eg", 80.0), ("mak", "mk", 80.0), ("aida", "aaidya", 80.0)],
+)
+def test_a_whole_text_match_counts_when_the_lengths_differ(query, text, score):
+    """WRatio compares whole texts at every length, so a short label can win on that alone."""
+    assert fuzz.WRatio(query, text) == pytest.approx(score, abs=0.1)
+    index = _FuzzyIndex(["contract law", text, "zoning"], fuzz.WRatio)
+    assert 1 in index._reachable(query, score - 0.2)
+
+
+def test_short_queries_match_an_unfiltered_search():
+    rng = random.Random(5)
+
+    def word(shortest: int, longest: int) -> str:
+        return "".join(rng.choices(string.ascii_lowercase, k=rng.randint(shortest, longest)))
+
+    texts = sorted({word(2, 9) for _ in range(3000)})
+    index = _FuzzyIndex(texts, fuzz.WRatio)
+    for _ in range(100):
+        query = word(3, 5)
+        expected = process.extract(query, texts, scorer=fuzz.WRatio, limit=10)
+        assert dict(index._search(query, 10)) == {p: score for _, score, p in expected}, query
 
 
 def test_a_search_scores_few_texts(varied_texts):
