@@ -36,7 +36,6 @@ export function useMapping() {
     startMapping,
     appendMappingItems,
     setBatchLoading,
-    setPipelineMetadata,
     setPipelineEnhancing,
     setLoadingCandidates,
     setError,
@@ -52,12 +51,19 @@ export function useMapping() {
       abortRef.current = null;
     }
     setBatchLoading(false);
-  }, [setBatchLoading]);
+    setPipelineEnhancing(false);
+    setLoadingCandidates(false);
+  }, [setBatchLoading, setPipelineEnhancing, setLoadingCandidates]);
 
   const loadCandidates = useCallback(
     async (items: ParseItem[], mandatoryBranches?: string[], llmConfig?: PipelineRequestConfig | null) => {
       // Cancel any in-flight batches from a previous run
       cancelBatchLoading();
+
+      // Register the run before its first request, so that leaving or restarting
+      // while that request is open also discards its answer.
+      const controller = new AbortController();
+      abortRef.current = controller;
 
       setLoadingCandidates(true);
       setError(null);
@@ -66,8 +72,10 @@ export function useMapping() {
         // Batch 1: first item only — show mapping screen immediately
         const firstBatch = items.slice(0, 1);
         const response = await fetchCandidates(firstBatch, 0, 10, mandatoryBranches, llmConfig);
+        if (controller.signal.aborted) return;
         startMapping(response, items.length);
       } catch (err) {
+        if (controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : 'Failed to load candidates');
         setLoadingCandidates(false);
         return;
@@ -79,8 +87,6 @@ export function useMapping() {
         return;
       }
 
-      const controller = new AbortController();
-      abortRef.current = controller;
       const remaining = items.slice(1);
 
       let offset = 0;
@@ -119,6 +125,11 @@ export function useMapping() {
       // Cancel any in-flight batches from a previous run
       cancelBatchLoading();
 
+      // Register the run before its first request, so that leaving or restarting
+      // while that request is open also discards its answer.
+      const controller = new AbortController();
+      abortRef.current = controller;
+
       setLoadingCandidates(true);
       setError(null);
 
@@ -129,17 +140,16 @@ export function useMapping() {
       try {
         const firstBatch = items.slice(0, 1);
         const symbolicResponse = await fetchCandidates(firstBatch, 0, 10, branches, llmConfig);
+        if (controller.signal.aborted) return;
         startMapping(symbolicResponse, items.length);
       } catch (err) {
+        if (controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : 'Failed to load candidates');
         setLoadingCandidates(false);
         return;
       }
 
       // Load remaining items via symbolic search in background batches
-      const controller = new AbortController();
-      abortRef.current = controller;
-
       if (items.length > 1) {
         const remaining = items.slice(1);
         let offset = 0;
@@ -161,10 +171,7 @@ export function useMapping() {
         }
       }
 
-      if (controller.signal.aborted) {
-        if (abortRef.current === controller) abortRef.current = null;
-        return;
-      }
+      if (controller.signal.aborted) return;
       setBatchLoading(false);
 
       // Phase 2: Enhance ALL items with LLM pipeline in background.
@@ -193,9 +200,6 @@ export function useMapping() {
             break;
           }
           appendMappingItems(response.mapping.items, response.pipeline_metadata);
-          if (pipelineOffset === 0) {
-            setPipelineMetadata(response.pipeline_metadata);
-          }
         } catch (err) {
           if (controller.signal.aborted) break;
           // Pipeline enhancement failed — symbolic results remain. Not fatal.
@@ -214,12 +218,12 @@ export function useMapping() {
         useLLMStore.getState().setConnectionStatus(llmConfig.provider as LLMProviderType, 'invalid');
       }
 
+      // A cancelled run must not change the state of the run that replaced it.
+      if (controller.signal.aborted) return;
       setPipelineEnhancing(false);
-      if (abortRef.current === controller) {
-        abortRef.current = null;
-      }
+      abortRef.current = null;
     },
-    [startMapping, appendMappingItems, setBatchLoading, setPipelineMetadata, setPipelineEnhancing, setLoadingCandidates, setError, cancelBatchLoading],
+    [startMapping, appendMappingItems, setBatchLoading, setPipelineEnhancing, setLoadingCandidates, setError, cancelBatchLoading],
   );
 
   const loadMandatoryFallback = useCallback(

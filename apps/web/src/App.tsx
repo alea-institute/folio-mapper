@@ -497,7 +497,8 @@ export function App() {
       if (payload) {
         setLoadingExemplarId(id);
         try {
-          const session = loadSessionFromObject(payload);
+          // Results still on their way belong to the session being replaced.
+          const session = loadSessionFromObject(payload, cancelBatchLoading);
           if (!session) {
             setError('Demo payload failed validation. Falling back to lean exemplar.');
           } else {
@@ -600,13 +601,23 @@ export function App() {
     }
   };
 
+  // A resumed session is real work, not a demo, and must not receive results
+  // still on their way for the session it replaces.
+  const handlePickerResume = (tabId: string) => {
+    cancelBatchLoading();
+    setIsDemoSession(false);
+    session.handlePickerResume(tabId);
+  };
+
   // Session file load handler for input screen
   const handleSessionFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      // A user-loaded session is real work, not a demo → allow the LLM.
-      setIsDemoSession(false);
-      session.handleLoadSessionFile(file);
+      session.handleLoadSessionFile(file, () => {
+        cancelBatchLoading();
+        // A user-loaded session is real work, not a demo → allow the LLM.
+        setIsDemoSession(false);
+      });
     }
     // Reset input so re-selecting same file triggers change
     e.target.value = '';
@@ -715,7 +726,7 @@ export function App() {
           <SessionPickerModal
             sessions={pickerSessions}
             currentTabId={tabIdentity.tabId}
-            onResume={(tabId) => session.handlePickerResume(tabId)}
+            onResume={handlePickerResume}
             onDelete={(tabId) => {
               deleteFromRegistry(tabId);
               setPickerSessions(readRegistry());
@@ -905,7 +916,7 @@ export function App() {
         <SessionPickerModal
           sessions={pickerSessions}
           currentTabId={tabIdentity.tabId}
-          onResume={(tabId) => session.handlePickerResume(tabId)}
+          onResume={handlePickerResume}
           onDelete={(tabId) => {
             deleteFromRegistry(tabId);
             setPickerSessions(readRegistry());
