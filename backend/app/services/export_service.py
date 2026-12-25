@@ -6,9 +6,12 @@ import csv
 import html as html_mod
 import io
 import json
+import re
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 from openpyxl import Workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font
 
 from app.models.export_models import ExportConcept, ExportOptions, ExportRequest, ExportRow
@@ -21,6 +24,18 @@ from app.services.folio_service import get_folio
 
 
 # --- Translation support ---
+
+# FOLIO tags translations by region ("es-es"), while users pick a language ("es").
+_PREFERRED_REGIONS: dict[str, str] = {"en": "en-us", "es": "es-es", "pt": "pt-br"}
+
+
+def _pick_translation(translations: dict[str, str], lang: str) -> str:
+    """Return the label for a language, preferring its exact tag, then its main region."""
+    for tag in (lang, _PREFERRED_REGIONS.get(lang)):
+        if tag and translations.get(tag):
+            return translations[tag]
+    regional = sorted(tag for tag in translations if tag.startswith(f"{lang}-"))
+    return next((translations[tag] for tag in regional if translations[tag]), "")
 
 
 def get_translations(
@@ -42,8 +57,9 @@ def get_translations(
         owl_translations = getattr(owl_class, "translations", None)
         if owl_translations:
             for lang in languages:
-                if lang in owl_translations:
-                    translations[lang] = owl_translations[lang]
+                label = _pick_translation(owl_translations, lang)
+                if label:
+                    translations[lang] = label
 
         if translations:
             result[iri_hash] = translations
@@ -127,7 +143,7 @@ def _flatten_rows(
                 if options.include_notes:
                     line.append(row.note or "")
                 for lang in options.languages:
-                    line.append(concept.translations.get(lang, ""))
+                    line.append(_pick_translation(concept.translations, lang))
                 # Metadata columns
                 line.append(concept.definition or "")
                 line.append("; ".join(concept.alternative_labels))
@@ -162,7 +178,8 @@ def generate_excel(request: ExportRequest) -> bytes:
     for cell in ws[1]:
         cell.font = Font(bold=True)
     for row_data in _flatten_rows(request.rows, request.options):
-        ws.append(row_data)
+        # Excel files cannot hold control characters, which pasted text sometimes has.
+        ws.append([ILLEGAL_CHARACTERS_RE.sub("", cell) for cell in row_data])
     for col in ws.columns:
         max_len = max(len(str(cell.value or "")) for cell in col)
         ws.column_dimensions[col[0].column_letter].width = min(max_len + 2, 50)
@@ -217,8 +234,19 @@ def generate_json(request: ExportRequest) -> bytes:
     return json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8")
 
 
+_TURTLE_LOCAL_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
+
+
 def _escape_turtle(s: str) -> str:
-    return s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+    # JSON string escapes are a subset of Turtle's, control characters included.
+    return json.dumps(s, ensure_ascii=False)[1:-1]
+
+
+def _turtle_iri(iri_hash: str) -> str:
+    """Write a FOLIO IRI, in full when its hash is not a valid prefixed name."""
+    if _TURTLE_LOCAL_NAME.fullmatch(iri_hash):
+        return f"folio:{iri_hash}"
+    return f"<https://folio.openlegalstandard.org/{quote(iri_hash)}>"
 
 
 def generate_rdf_turtle(request: ExportRequest) -> bytes:
@@ -243,9 +271,9 @@ def generate_rdf_turtle(request: ExportRequest) -> bytes:
             for ex in concept.examples:
                 props.append(f'    skos:example "{_escape_turtle(ex)}"')
             if concept.parent_iri_hash:
-                props.append(f'    skos:broader folio:{concept.parent_iri_hash}')
+                props.append(f'    skos:broader {_turtle_iri(concept.parent_iri_hash)}')
             for sa in concept.see_also:
-                props.append(f'    rdfs:seeAlso folio:{sa}')
+                props.append(f'    rdfs:seeAlso {_turtle_iri(sa)}')
             props.append(f'    dcterms:subject "{_escape_turtle(row.source_text)}"')
             if scope != "mapped_only":
                 mapped_val = "true" if concept.is_mapped else "false"
@@ -255,7 +283,7 @@ def generate_rdf_turtle(request: ExportRequest) -> bytes:
                 if concept.relationship:
                     props.append(f'    folio-mapper:relationship "{_escape_turtle(concept.relationship)}"')
 
-            lines.append(f"folio:{concept.iri_hash}")
+            lines.append(_turtle_iri(concept.iri_hash))
             for i, prop in enumerate(props):
                 sep = " ." if i == len(props) - 1 else " ;"
                 lines.append(f"{prop}{sep}")
@@ -311,6 +339,11 @@ def generate_json_ld(request: ExportRequest) -> bytes:
     return json.dumps(doc, indent=2, ensure_ascii=False).encode("utf-8")
 
 
+def _markdown_cell(value: str) -> str:
+    """Keep a value inside its table cell."""
+    return re.sub(r"\r\n|\r|\n", "<br>", value.replace("|", "\\|"))
+
+
 def generate_markdown(request: ExportRequest) -> bytes:
     now = datetime.now(timezone.utc).isoformat()
     lines = ["# FOLIO Mapping Results", ""]
@@ -324,7 +357,7 @@ def generate_markdown(request: ExportRequest) -> bytes:
     lines.append("| " + " | ".join(headers) + " |")
     lines.append("| " + " | ".join(["---"] * len(headers)) + " |")
     for flat_row in _flatten_rows(request.rows, request.options):
-        lines.append("| " + " | ".join(str(c) for c in flat_row) + " |")
+        lines.append("| " + " | ".join(_markdown_cell(c) for c in flat_row) + " |")
     lines.append("")
     return "\n".join(lines).encode("utf-8")
 
