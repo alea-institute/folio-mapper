@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 
 from app.models.parse_models import ParseResult, TextRequest
 from app.rate_limit import limiter
@@ -12,7 +12,9 @@ _CHUNK_SIZE = 8 * 1024  # 8 KB
 
 @router.post("/file", response_model=ParseResult)
 @limiter.limit("10/minute")
-async def upload_file(request: Request, file: UploadFile) -> ParseResult:
+async def upload_file(
+    request: Request, file: UploadFile, column: int | None = Form(default=None, ge=0)
+) -> ParseResult:
     if not file.filename:
         raise HTTPException(status_code=400, detail="No filename provided")
 
@@ -33,7 +35,7 @@ async def upload_file(request: Request, file: UploadFile) -> ParseResult:
             chunks.append(chunk)
 
         content = b"".join(chunks)
-        result = parse_file(content, file.filename)
+        result = parse_file(content, file.filename, column)
         return result
     except HTTPException:
         raise
@@ -46,4 +48,7 @@ async def upload_file(request: Request, file: UploadFile) -> ParseResult:
 async def parse_text_input(request: Request, body: TextRequest) -> ParseResult:
     if not body.text.strip():
         raise HTTPException(status_code=400, detail="Text input is empty")
-    return parse_text(body.text)
+    try:
+        return parse_text(body.text, body.column)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))

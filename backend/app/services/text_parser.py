@@ -124,34 +124,33 @@ def _parse_markdown_table(
     return headers, rows
 
 
-def parse_structured_text(text: str) -> ParseResult | None:
+def parse_structured_text(text: str, column: int | None = None) -> ParseResult | None:
     """Parse a Markdown table or tab-delimited rows, or return None for plain text."""
     lines = text.splitlines()
 
     # Markdown first: a table can contain tabs, but tabbed rows have no pipe separator.
     headers, rows = _parse_markdown_table(lines)
     if headers is not None or rows:
-        if detect_hierarchy(rows):
+        if column is None and detect_hierarchy(rows):
             rows = expand_multi_value_rows(rows)
-            result = parse_hierarchical(rows)
+            result = parse_hierarchical(rows, headers=headers)
         else:
-            result = parse_tabular(rows, infer_headers=False)
+            result = parse_tabular(rows, infer_headers=False, headers=headers, column=column)
         if headers is not None:
-            result.headers = headers
             result.raw_preview = [headers, *rows[:4]]
         return result
 
     if _has_tabs(lines):
         rows = _parse_tab_delimited(text)
-        if detect_hierarchy(rows):
+        if column is None and detect_hierarchy(rows):
             # Skip header detection: indented text input has no headers.
             return parse_hierarchical(rows)
-        return parse_tabular(rows)
+        return parse_tabular(rows, column=column)
 
     return None
 
 
-def parse_text(text: str) -> ParseResult:
+def parse_text(text: str, column: int | None = None) -> ParseResult:
     """Parse free-form text input into items.
 
     Detects markdown tables and tab-delimited data and delegates to the
@@ -167,7 +166,7 @@ def parse_text(text: str) -> ParseResult:
             total_items=0,
         )
 
-    structured = parse_structured_text(text)
+    structured = parse_structured_text(text, column)
     if structured is not None:
         return structured
 

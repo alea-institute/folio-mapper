@@ -490,6 +490,24 @@ export function App() {
     }
   };
 
+  // A reload drops the uploaded file, so only a paste can be read again after one.
+  const canChooseColumn = parseResult?.source_filename
+    ? selectedFile?.name === parseResult.source_filename
+    : !!textInput.trim();
+
+  const handleChooseColumn = async (column: number) => {
+    if (parseResult?.source_filename) {
+      if (selectedFile) await upload(selectedFile, column);
+      return;
+    }
+    setLoading(true);
+    try {
+      setParseResult(await parseText(textInput, column));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Parse failed');
+    }
+  };
+
   const handleGenerateSynthetic = async (count: number) => {
     const cfg = llmState.configs[llmState.activeProvider];
     if (cfg?.connectionStatus !== 'valid') return;
@@ -960,7 +978,7 @@ export function App() {
         <InputScreen
           fileDropZone={
             <FileDropZone
-              onFile={upload}
+              onFile={(file) => upload(file)}
               isLoading={isLoading}
               selectedFileName={selectedFile?.name}
             />
@@ -1049,6 +1067,9 @@ export function App() {
             onContinue={handleContinue}
             onTreatAsFlat={treatAsFlatList}
             onIncludeHeaderRow={includeHeaderRow}
+            onChooseColumn={canChooseColumn ? handleChooseColumn : undefined}
+            isLoading={isLoading}
+            error={error}
             existingReview={existingReview}
             onResumeReview={() => setScreen('mapping')}
           />

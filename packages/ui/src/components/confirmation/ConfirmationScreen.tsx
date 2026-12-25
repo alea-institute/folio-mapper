@@ -9,12 +9,16 @@ interface ConfirmationScreenProps {
   onTreatAsFlat: () => void;
   /** Turns the row that was read as column names into the first item. */
   onIncludeHeaderRow?: () => void;
+  /** Reads the list again with the items in another column. Absent once the source is gone. */
+  onChooseColumn?: (column: number) => void;
+  isLoading?: boolean;
+  error?: string | null;
   /** A review that already exists: of exactly these items, or of other ones. */
   existingReview?: 'same-items' | 'other-items' | null;
   onResumeReview?: () => void;
 }
 
-const PRIMARY = 'rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700';
+const PRIMARY = 'rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50';
 const SECONDARY =
   'rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50';
 
@@ -24,10 +28,14 @@ export function ConfirmationScreen({
   onContinue,
   onTreatAsFlat,
   onIncludeHeaderRow,
+  onChooseColumn,
+  isLoading,
+  error,
   existingReview,
   onResumeReview,
 }: ConfirmationScreenProps) {
   const headers = result.headers?.filter(Boolean) ?? [];
+  const columns = result.columns ?? [];
   const canResume = existingReview === 'same-items' && onResumeReview;
   return (
     <div className="w-full max-w-2xl">
@@ -53,6 +61,39 @@ export function ConfirmationScreen({
             </button>
           )}
         </div>
+      )}
+
+      {columns.length > 1 && (
+        <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-700">
+          <label htmlFor="label-column">Items come from</label>
+          <select
+            id="label-column"
+            className="min-w-0 max-w-full rounded border border-gray-300 bg-white px-2 py-1 disabled:bg-gray-50 disabled:text-gray-500"
+            value={result.label_column ?? ''}
+            disabled={!onChooseColumn || isLoading}
+            onChange={(e) => onChooseColumn?.(Number(e.target.value))}
+          >
+            {result.label_column == null && (
+              <option value="" disabled>
+                All columns
+              </option>
+            )}
+            {columns.map((name, i) => (
+              <option key={i} value={i}>
+                {name}
+              </option>
+            ))}
+          </select>
+          {!onChooseColumn && (
+            <span className="text-gray-500">To use another column, load the list again.</span>
+          )}
+        </div>
+      )}
+
+      {error && (
+        <p className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">
+          {error}
+        </p>
       )}
 
       <div className="mb-6">
@@ -89,7 +130,7 @@ export function ConfirmationScreen({
             </button>
           </>
         ) : (
-          <button type="button" className={PRIMARY} onClick={onContinue}>
+          <button type="button" className={PRIMARY} onClick={onContinue} disabled={isLoading}>
             Continue &rarr;
           </button>
         )}

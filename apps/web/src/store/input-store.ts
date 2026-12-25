@@ -72,7 +72,8 @@ export const useInputStore = create<InputState>()(
 
       includeHeaderRow: () => {
         const { parseResult } = get();
-        const text = parseResult?.headers?.find(Boolean);
+        const headers = parseResult?.headers;
+        const text = headers?.[parseResult?.label_column ?? 0] || headers?.find(Boolean);
         if (!parseResult || parseResult.format !== 'flat' || !text) return;
 
         const items = [{ text, index: 0, ancestry: [] }, ...parseResult.items].map(

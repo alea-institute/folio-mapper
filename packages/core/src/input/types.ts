@@ -20,6 +20,10 @@ export interface ParseResult {
   headers: string[] | null;
   source_filename: string | null;
   raw_preview: string[][] | null;
+  /** Column names, set when the rows fill several columns. */
+  columns?: string[] | null;
+  /** The column that holds the items. Null when every column does. */
+  label_column?: number | null;
 }
 
 export type Screen = 'input' | 'confirming' | 'mapping';
