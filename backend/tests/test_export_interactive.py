@@ -165,6 +165,15 @@ def test_js_functions_present():
     assert "drawLines" in html
 
 
+@pytest.mark.parametrize("path", [["Service"], []])
+def test_a_concept_without_a_place_below_its_branch_still_shows(path):
+    """The view skips the first entry, so a shorter path left the concept out."""
+    service = _make_concept(label="Service", iri_hash="RService", branch="Service", hierarchy_path=path)
+    html = generate_interactive_html(_make_request(rows=[_make_row(selected_concepts=[service, _make_concept()])]))
+    data = html.split('id="interactive-mapping-data" type="application/json">')[1].split("</script>")[0]
+    assert [c["hierarchy_path"][1:] for c in json.loads(data)["0"]] == [["Service"], ["Criminal Law"]]
+
+
 def test_self_contained_no_external_refs():
     """Interactive HTML has no external script or stylesheet references."""
     req = _make_request()
