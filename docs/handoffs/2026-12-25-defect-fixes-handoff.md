@@ -39,7 +39,7 @@ One lead was already fixed: since #50, an export during background loading skips
 
 ## Merge order
 
-1. **Test first:** #107. Three branches (#99, #101, #108) already contain it, because CI hit that failure there.
+1. **Test first:** #107. Five branches (#99, #101, #108, #112, #114) already contain it, because CI hit that failure there.
 2. **Ontology:** #100, #101, #105, in this order.
 3. **Search:** #99, #109, #111.
 4. **Export:** #110, #112, #113, #114, #115.
