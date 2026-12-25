@@ -28,7 +28,7 @@ import {
   StalePresetBanner,
 } from '@folio-mapper/ui';
 import { useInputStore } from './store/input-store';
-import { useMappingStore } from './store/mapping-store';
+import { activeTabId, useMappingStore } from './store/mapping-store';
 import { useLLMStore } from './store/llm-store';
 import { useDemoStore } from './store/demo-store';
 import {
@@ -40,7 +40,7 @@ import {
 import { loadSessionFromObject } from './hooks/useSession';
 import { buildInputHierarchy } from './lib/input-hierarchy';
 import { resolveLlmConfig } from './lib/llm-config';
-import { tabIdentity } from './store/tab-identity';
+import { useSaveStatus } from './store/session-storage';
 import { readRegistry, deleteFromRegistry, renameSession } from './store/session-registry';
 import type { SessionRecord } from './store/session-registry';
 import { useFileUpload } from './hooks/useFileUpload';
@@ -187,6 +187,8 @@ export function App() {
     }
     prevOWLStatus.current = current;
   }, [owlUpdateRaw?.update_status]);
+
+  const saveFailed = useSaveStatus((s) => s.failed);
 
   // Toast banner on valid → invalid transition
   const [showDisconnectToast, setShowDisconnectToast] = useState(false);
@@ -675,6 +677,23 @@ export function App() {
     />
   );
 
+  const saveFailedBanner = saveFailed && (
+    <div
+      role="alert"
+      className="flex items-center justify-center gap-3 border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800"
+    >
+      <span>
+        This browser has no room left to save your session. Download it to keep your latest work.
+      </span>
+      <button
+        onClick={session.downloadSession}
+        className="shrink-0 rounded border border-red-300 px-2 py-1 font-medium hover:bg-red-100"
+      >
+        Download session
+      </button>
+    </div>
+  );
+
   // Mapping screen uses full-width layout (no centering/padding)
   if (screen === 'mapping') {
     return (
@@ -700,6 +719,7 @@ export function App() {
           folioUpdateStatus={folioUpdateStatus}
           folioUpdateDetail={folioUpdateDetail}
         />
+        {saveFailedBanner}
         {showDisconnectToast && (
           <div className="flex items-center justify-center gap-2 bg-amber-50 px-4 py-2 text-sm text-amber-800 border-b border-amber-200">
             <span className="h-2 w-2 rounded-full bg-amber-500" />
@@ -766,7 +786,7 @@ export function App() {
         {session.showSessionPicker && (
           <SessionPickerModal
             sessions={pickerSessions}
-            currentTabId={tabIdentity.tabId}
+            currentTabId={activeTabId() ?? ''}
             onResume={handlePickerResume}
             onDelete={(tabId) => {
               deleteFromRegistry(tabId);
@@ -945,6 +965,7 @@ export function App() {
 
   return (
     <AppShell onOpenSettings={() => setShowSettings(true)} onOpenFolioModal={() => setShowFolioModal(true)} onNewTab={session.handleNewTab} onOpenSessionPicker={session.handleOpenSessionPicker} llmStatus={llmStatus} llmProviderLabel={llmProviderLabel} embeddingStatus={embeddingStatus} embeddingDetail={embeddingDetail} folioUpdateStatus={folioUpdateStatus} folioUpdateDetail={folioUpdateDetail}>
+      {saveFailedBanner}
       {settingsModal}
       {showMigrationNotice && (
         <div className="flex items-center justify-center gap-2 border-b border-blue-200 bg-blue-50 px-4 py-2 text-sm text-blue-800">
@@ -972,7 +993,7 @@ export function App() {
       {session.showSessionPicker && (
         <SessionPickerModal
           sessions={pickerSessions}
-          currentTabId={tabIdentity.tabId}
+          currentTabId={activeTabId() ?? ''}
           onResume={handlePickerResume}
           onDelete={(tabId) => {
             deleteFromRegistry(tabId);

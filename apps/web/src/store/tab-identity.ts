@@ -7,6 +7,13 @@ const TABID_SESSIONKEY = 'folio-tab-id';
 const LEGACY_MAPPING_KEY = 'folio-mapper-session-mapping';
 const LEGACY_INPUT_KEY = 'folio-mapper-session-input';
 
+/** A new session id. Browsers offer `randomUUID` only on HTTPS and localhost. */
+export function createTabId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 /**
  * Copy legacy single-session keys to namespaced per-tab keys, then
  * remove the legacy keys. Centralized here (Pitfall 2 — never in stores).
@@ -54,7 +61,7 @@ export function resolveTabIdentity(): { tabId: string; isNewTab: boolean; hasIde
   // D-01/D-05: ?new=1 detection (folio-enrich pattern)
   const params = new URLSearchParams(window.location.search);
   if (params.has('new')) {
-    const newId = crypto.randomUUID();
+    const newId = createTabId();
     sessionStorage.setItem(TABID_SESSIONKEY, newId);
     // Security: replaceState receives window.location.pathname ONLY — never
     // the query string or any user-controlled value (T-03-01 open-redirect guard).
@@ -73,7 +80,7 @@ export function resolveTabIdentity(): { tabId: string; isNewTab: boolean; hasIde
   const hasLegacyMapping = localStorage.getItem(LEGACY_MAPPING_KEY) !== null;
   const hasLegacyInput = localStorage.getItem(LEGACY_INPUT_KEY) !== null;
   if (hasLegacyMapping || hasLegacyInput) {
-    const migratedId = crypto.randomUUID();
+    const migratedId = createTabId();
     sessionStorage.setItem(TABID_SESSIONKEY, migratedId);
     migrateToNamespacedKeys(migratedId);
     return { tabId: migratedId, isNewTab: false, hasIdentity: true };

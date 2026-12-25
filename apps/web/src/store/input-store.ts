@@ -1,7 +1,8 @@
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
+import { persist } from 'zustand/middleware';
 import type { ParseResult, Screen } from '@folio-mapper/core';
-import { createDebouncedStorage } from './session-storage';
+import { createSessionStorage } from './session-storage';
+import { forgetCopySource } from './session-registry';
 import { INPUT_KEY, tabIdentity } from './tab-identity';
 
 interface InputState {
@@ -23,7 +24,9 @@ interface InputState {
   reset: () => void;
 }
 
-const debouncedStorage = createDebouncedStorage();
+const forgetSource = () => forgetCopySource(useInputStore.persist.getOptions().name);
+
+const sessionStorageAdapter = createSessionStorage<Partial<InputState>>();
 
 export const useInputStore = create<InputState>()(
   persist(
@@ -36,15 +39,20 @@ export const useInputStore = create<InputState>()(
       error: null,
 
       setScreen: (screen) => set({ screen }),
-      setTextInput: (text) => set({ textInput: text }),
+      setTextInput: (text) => {
+        if (text !== get().textInput) forgetSource();
+        set({ textInput: text });
+      },
       setSelectedFile: (file) => set({ selectedFile: file }),
 
-      setParseResult: (result) =>
+      setParseResult: (result) => {
+        forgetSource();
         set(
           result
             ? { parseResult: result, screen: 'confirming', isLoading: false, error: null }
             : { parseResult: null, isLoading: false, error: null },
-        ),
+        );
+      },
 
       setLoading: (loading) => set({ isLoading: loading, error: null }),
       setError: (error) => set({ error, isLoading: false }),
@@ -81,7 +89,7 @@ export const useInputStore = create<InputState>()(
     }),
     {
       name: INPUT_KEY,
-      storage: createJSONStorage(() => debouncedStorage),
+      storage: sessionStorageAdapter,
       skipHydration: tabIdentity.isNewTab,
       partialize: (state) => ({
         screen: state.screen,
