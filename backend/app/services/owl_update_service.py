@@ -47,8 +47,9 @@ def _check_interval() -> int:
     return int(os.environ.get("OWL_UPDATE_INTERVAL", "86400"))
 
 
-def _branch() -> str:
-    return os.environ.get("OWL_UPDATE_BRANCH", "main")
+def update_branch() -> str:
+    """Return the branch of the ontology that this app loads and follows."""
+    return os.environ.get("OWL_UPDATE_BRANCH") or "main"
 
 
 def _disabled() -> bool:
@@ -75,6 +76,10 @@ def _load_meta() -> None:
                 # Earlier versions recorded an update without saving the ontology,
                 # so the file on disk is older than this commit. Fetch it again.
                 _last_commit_sha = ""
+            if data.get("branch", update_branch()) != update_branch():
+                # The commit belongs to another branch, so it says nothing about the
+                # file on disk for this one.
+                _last_commit_sha = ""
         except Exception:
             logger.warning("Failed to load OWL update meta from %s", _META_PATH)
 
@@ -87,6 +92,7 @@ def _save_meta() -> None:
             "last_commit_sha": _last_commit_sha,
             "last_update_time": _last_update_time,
             "update_on_disk": True,
+            "branch": update_branch(),
         }))
     except Exception:
         logger.warning("Failed to save OWL update meta to %s", _META_PATH)
@@ -102,7 +108,11 @@ def _check_github_for_update() -> bool:
     import urllib.request
     import urllib.error
 
-    branch = _branch()
+    from app.services.folio_service import is_substitute
+
+    branch = update_branch()
+    if is_substitute():
+        _last_commit_sha = ""  # no recorded commit describes what is loaded
     _last_check_time = datetime.now(timezone.utc).isoformat()
 
     # Primary: GitHub commits API (lightweight, ~2KB response)
@@ -152,7 +162,7 @@ def _check_github_head_fallback() -> bool:
     import urllib.request
     import urllib.error
 
-    branch = _branch()
+    branch = update_branch()
     url = f"https://raw.githubusercontent.com/{_GITHUB_REPO}/{branch}/{_OWL_PATH}"
     req = urllib.request.Request(url, method="HEAD", headers={
         "User-Agent": "folio-mapper",
@@ -217,7 +227,7 @@ def _apply_update() -> None:
     global _last_commit_sha, _last_update_time, _update_status, _update_error, _concept_count, _label_count, _branch_count
 
     _update_status = "updating"
-    branch = _branch()
+    branch = update_branch()
 
     try:
         new_folio = download_folio(branch)
@@ -390,7 +400,7 @@ def start_update_checker(interval: int | None = None) -> None:
     logger.info(
         "OWL update checker started (interval=%ds, branch=%s)",
         interval or _check_interval(),
-        _branch(),
+        update_branch(),
     )
 
 

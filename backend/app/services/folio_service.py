@@ -61,6 +61,7 @@ _folio_instance: FOLIO | None = None
 _folio_lock = threading.Lock()
 _folio_loading = False
 _folio_error: str | None = None
+_folio_is_substitute = False  # loaded from main, because the chosen branch did not load
 
 # IRI hash -> branch display name cache
 _branch_cache: dict[str, str] = {}
@@ -237,20 +238,42 @@ def get_folio() -> FOLIO:
 
 
 def _load_folio() -> FOLIO:
-    """Load the ontology, and replace a cached file that does not load."""
+    """Load the ontology from the branch that updates follow, or else from main."""
+    global _folio_is_substitute
+    from app.services.owl_update_service import update_branch
+
+    branch = update_branch()
     try:
-        return SearchableFOLIO(github_repo_branch="main")
+        return _load_folio_branch(branch)
+    except Exception as e:
+        if branch == "main":
+            raise
+        logger.warning("Branch %s of the ontology does not load, using main: %s", branch, e)
+        folio = _load_folio_branch("main")
+        _folio_is_substitute = True
+        return folio
+
+
+def is_substitute() -> bool:
+    """Tell whether the next update check has to fetch the ontology in any case."""
+    return _folio_is_substitute
+
+
+def _load_folio_branch(branch: str) -> FOLIO:
+    """Load one branch of the ontology, and replace a cached file that does not load."""
+    try:
+        return SearchableFOLIO(github_repo_branch=branch)
     except Exception as e:
         # A file cut off inside a character cannot even be read, so it is damaged too.
         if not isinstance(e, UnicodeDecodeError) and not FOLIO.load_cache(
-            github_repo_branch="main"
+            github_repo_branch=branch
         ):
             raise
         # The library rewrites the file at each start, so a start that ends early cuts it off.
         logger.warning("The cached ontology does not load, downloading it again: %s", e)
         from app.services.owl_update_service import download_folio
 
-        return download_folio("main")
+        return download_folio(branch)
 
 
 def get_folio_status() -> FolioStatus:
@@ -278,9 +301,10 @@ async def warmup_folio() -> FolioStatus:
 
 def reload_folio(new_instance: FOLIO) -> None:
     """Hot-swap the FOLIO singleton with a new instance. Thread-safe."""
-    global _folio_instance, _folio_loading, _folio_error
+    global _folio_instance, _folio_loading, _folio_error, _folio_is_substitute
     with _folio_lock:
         _folio_instance = new_instance
+        _folio_is_substitute = False
         _folio_error = None
         _folio_loading = False
     # Clear ALL derived caches
