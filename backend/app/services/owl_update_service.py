@@ -9,8 +9,12 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from app.models.mapping_models import OWLUpdateStatus
+
+if TYPE_CHECKING:
+    from folio import FOLIO
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +71,10 @@ def _load_meta() -> None:
             _last_check_time = data.get("last_check_time")
             _last_commit_sha = data.get("last_commit_sha")
             _last_update_time = data.get("last_update_time")
+            if _last_update_time and not data.get("update_on_disk"):
+                # Earlier versions recorded an update without saving the ontology,
+                # so the file on disk is older than this commit. Fetch it again.
+                _last_commit_sha = ""
         except Exception:
             logger.warning("Failed to load OWL update meta from %s", _META_PATH)
 
@@ -78,6 +86,7 @@ def _save_meta() -> None:
             "last_check_time": _last_check_time,
             "last_commit_sha": _last_commit_sha,
             "last_update_time": _last_update_time,
+            "update_on_disk": True,
         }))
     except Exception:
         logger.warning("Failed to save OWL update meta to %s", _META_PATH)
@@ -182,6 +191,24 @@ def _count_branches(folio: object) -> int:
         return 0
 
 
+def _download_folio(branch: str) -> FOLIO:
+    """Download the ontology and save it, so that the next start loads it too."""
+    from app.services.folio_search import SearchableFOLIO
+
+    owl = SearchableFOLIO.load_owl(github_repo_branch=branch, use_cache=False)
+    previous = SearchableFOLIO.load_cache(github_repo_branch=branch)
+    SearchableFOLIO.save_cache(owl, github_repo_branch=branch)
+    try:
+        folio = SearchableFOLIO(github_repo_branch=branch)
+        if not folio.classes:
+            raise ValueError("The downloaded ontology has no concepts")
+        return folio
+    except Exception:
+        if previous:
+            SearchableFOLIO.save_cache(previous, github_repo_branch=branch)
+        raise
+
+
 def _apply_update() -> None:
     """Download fresh OWL, rebuild FOLIO instance, swap into folio_service."""
     global _last_commit_sha, _last_update_time, _update_status, _update_error, _concept_count, _label_count, _branch_count
@@ -190,10 +217,7 @@ def _apply_update() -> None:
     branch = _branch()
 
     try:
-        from app.services.folio_search import SearchableFOLIO
-
-        # Build a fresh FOLIO instance (bypasses cache, downloads from GitHub)
-        new_folio = SearchableFOLIO(use_cache=False, github_repo_branch=branch)
+        new_folio = _download_folio(branch)
         _concept_count = len(new_folio.classes)
         _label_count = sum(1 + len(c.alternative_labels or []) for c in new_folio.classes)
         _branch_count = _count_branches(new_folio)

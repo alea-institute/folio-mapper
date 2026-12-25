@@ -1,0 +1,113 @@
+"""An applied ontology update must still be there after a restart."""
+
+import json
+from unittest.mock import MagicMock
+
+import pytest
+from folio import FOLIO
+
+import app.services.owl_update_service as svc
+from app.services import folio_service
+
+REAL_INIT = FOLIO.__init__
+
+OWL = """<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+  xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:owl="http://www.w3.org/2002/07/owl#">
+  <owl:Ontology rdf:about="https://folio.openlegalstandard.org/"/>
+  {classes}
+</rdf:RDF>"""
+CLASS = """<owl:Class rdf:about="https://folio.openlegalstandard.org/R{n}">
+  <rdfs:label>{n}</rdfs:label></owl:Class>"""
+
+
+def _owl(*names: str) -> str:
+    return OWL.format(classes="".join(CLASS.format(n=n) for n in names))
+
+
+@pytest.fixture
+def github(monkeypatch, tmp_path):
+    """The real FOLIO loader, with a temporary cache and a local 'GitHub'."""
+    remote = {"owl": _owl("Old"), "sha": "sha-old"}
+    monkeypatch.setattr(FOLIO, "__init__", REAL_INIT)  # in case a shared fixture blocks it
+    for method in (FOLIO.save_cache, FOLIO.load_cache):
+        defaults = list(method.__defaults__)
+        monkeypatch.setattr(method, "__defaults__", (tmp_path / "cache", *defaults[1:]))
+    monkeypatch.setattr(FOLIO, "load_owl_github", staticmethod(lambda **_: remote["owl"]))
+
+    def urlopen(*_args, **_kwargs):
+        response = MagicMock(status=200)
+        response.read.return_value = json.dumps([{"sha": remote["sha"]}]).encode()
+        response.__enter__.return_value = response
+        return response
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    monkeypatch.setattr(svc, "_META_DIR", tmp_path)
+    monkeypatch.setattr(svc, "_META_PATH", tmp_path / "meta.json")
+    monkeypatch.setattr("app.services.embedding.service.build_embedding_index", lambda: None)
+    monkeypatch.setenv("OWL_UPDATE_DISABLED", "false")
+    _restart()
+    yield remote
+    folio_service.reload_folio(MagicMock(classes=[]))
+    folio_service._folio_instance = None
+    svc.reset_update_service()
+
+
+def _restart() -> None:
+    """Drop everything that a new process would not have."""
+    folio_service._folio_instance = None
+    svc.reset_update_service()
+    svc._load_meta()
+
+
+def _labels() -> list[str]:
+    return [c.label for c in folio_service.get_folio().classes]
+
+
+def test_update_survives_a_restart(github):
+    assert _labels() == ["Old"]
+    svc._check_once()  # remembers the first commit
+    github.update(owl=_owl("Old", "New"), sha="sha-new")
+    svc._check_once()
+    assert _labels() == ["Old", "New"]
+
+    _restart()
+    assert _labels() == ["Old", "New"]
+    svc._check_once()
+    assert svc.get_update_status().owl_commit_sha == "sha-new"
+
+
+def test_update_lost_by_an_earlier_version_comes_back(github):
+    """Earlier versions recorded the new commit and kept the old file."""
+    assert _labels() == ["Old"]
+    svc._META_PATH.write_text(
+        json.dumps({
+            "last_check_time": "2026-12-01T00:00:00+00:00",
+            "last_commit_sha": "sha-new",
+            "last_update_time": "2026-12-01T00:00:00+00:00",
+        })
+    )
+    github.update(owl=_owl("Old", "New"), sha="sha-new")
+    _restart()
+    svc._check_once()
+    assert _labels() == ["Old", "New"]
+
+
+@pytest.mark.parametrize("damaged", ["<rdf:RDF", _owl()], ids=["broken", "empty"])
+def test_a_damaged_download_leaves_the_working_copy(github, damaged):
+    assert _labels() == ["Old"]
+    svc._check_once()
+    github.update(owl=damaged, sha="sha-new")
+    svc._check_once()
+    assert svc.get_update_status().update_status == "error"
+    assert _labels() == ["Old"]
+    _restart()
+    assert _labels() == ["Old"]
+
+
+def test_no_second_download_without_a_new_commit(github, monkeypatch):
+    assert _labels() == ["Old"]
+    svc._check_once()
+    monkeypatch.setattr(svc, "_apply_update", lambda: pytest.fail("downloaded again"))
+    _restart()
+    svc._check_once()
+    assert svc.get_update_status().update_status == "current"
