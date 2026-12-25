@@ -10,13 +10,21 @@ type Candidate = { label: string; score: number; branch: string };
 const listed: Candidate[] = groups.flatMap((g: { candidates: Candidate[] }) => g.candidates);
 listed.sort((a, b) => b.score - a.score);
 
-async function open(page: Page, search: (route: Route) => Promise<void>) {
+async function open(page: Page, search: (route: Route) => Promise<void>, branches = {}) {
   await page.context().route('**/api/mapping/candidates', search);
   await page.goto(ORIGIN);
   await page.locator('input[type=file][accept*=json]').first().setInputFiles({
     name: 'session.json',
     mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify({ ...file, screen: 'mapping', current_position: 0, selections: {} })),
+    buffer: Buffer.from(
+      JSON.stringify({
+        ...file,
+        screen: 'mapping',
+        current_position: 0,
+        selections: {},
+        branch_states: { ...file.branch_states, ...branches },
+      }),
+    ),
   });
   await box(page).fill('custody');
   await box(page).press('Enter');
@@ -59,4 +67,42 @@ test('a search filters to matches that were already listed', async ({ session })
   await expect(session.page.getByTitle('Clear search filter')).toBeVisible();
   await expect(session.page.getByText(match.label, { exact: true }).first()).toBeVisible();
   await expect(session.page.getByText(other.label, { exact: true })).toHaveCount(0);
+});
+
+test('a message does not come back when the user returns to the item', async ({ session }) => {
+  const { page } = session;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let searches = 0;
+  await open(page, async (route) => {
+    if (++searches === 2) await held;
+    await answer([])(route);
+  });
+  const status = page.locator('p[role=status]');
+  await expect(status).toHaveText('FOLIO has no match for “custody”.');
+  const next = page.getByRole('button', { name: /Next/ }).first();
+  const previous = page.getByRole('button', { name: /Prev/ }).first();
+  await next.click();
+  await previous.click();
+  await expect(box(page)).toHaveValue('');
+  // The status element stays, so that a screen reader announces the next message.
+  await expect(status).toHaveText('');
+
+  // Nor does an answer that arrives after the user has left.
+  await box(page).fill('custody');
+  await box(page).press('Enter');
+  await expect.poll(() => searches).toBe(2);
+  await next.click();
+  release();
+  await expect(box(page)).toBeEnabled();
+  await previous.click();
+  await expect(status).toHaveText('');
+});
+
+test('a match below the cutoff of a mandatory branch is shown', async ({ session }) => {
+  const group = groups.find((g: { candidates: Candidate[] }) => g.candidates.length > 5);
+  const match = [...group.candidates].sort((a: Candidate, b: Candidate) => a.score - b.score)[0];
+  await open(session.page, answer([{ ...group, candidates: [match] }]), { [group.branch]: 'mandatory' });
+  await expect(session.page.getByTitle('Clear search filter')).toBeVisible();
+  await expect(session.page.getByText(match.label, { exact: true })).toBeVisible();
 });

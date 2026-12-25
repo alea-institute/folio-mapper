@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import type {
   BranchGroup,
   BranchSortMode,
@@ -189,7 +189,8 @@ export function MappingScreen({
 }: MappingScreenProps) {
   const [showBranchOptions, setShowBranchOptions] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchMessage, setSearchMessage] = useState<{ itemIndex: number; text: string } | null>(null);
+  const [searchMessage, setSearchMessage] = useState<string | null>(null);
+  const itemVisit = useRef(0);
   const [expandAllSignal, setExpandAllSignal] = useState(0);
   const [collapseAllSignal, setCollapseAllSignal] = useState(0);
   const [expandOneLevelSignal, setExpandOneLevelSignal] = useState(0);
@@ -197,8 +198,13 @@ export function MappingScreen({
   const [notesNudge, setNotesNudge] = useState(false);
   const [graphTarget, setGraphTarget] = useState<{ iriHash: string; label: string } | null>(null);
 
-  // Clear notes nudge and search query when navigating to a different item
-  useEffect(() => { setNotesNudge(false); setSearchQuery(''); }, [currentItemIndex]);
+  // Clear notes nudge, search query, and search message when navigating to a different item
+  useEffect(() => {
+    itemVisit.current++;
+    setNotesNudge(false);
+    setSearchQuery('');
+    setSearchMessage(null);
+  }, [currentItemIndex]);
 
   const currentItem: ItemMappingResult | undefined = mappingResponse.items[currentItemIndex];
   const currentSelections = selections[currentItemIndex] || [];
@@ -280,7 +286,7 @@ export function MappingScreen({
             candidates = sorted; // The search filter below replaces the cutoff.
           } else if (isMandatory) {
             const branchLimit = Math.max(safeTopN, 3);
-            candidates = sorted.slice(0, branchLimit);
+            candidates = sorted.filter((c, i) => i < branchLimit || searchFilterSet?.has(c.iri_hash));
           } else {
             candidates = selectVisibleCandidates(sorted, effectiveThreshold);
           }
@@ -351,11 +357,10 @@ export function MappingScreen({
               <div className="rounded-lg border-2 border-blue-200 bg-blue-50 p-3">
                 <PrescanDisplay itemText={currentItem.item_text} segments={prescanSegments ?? null} />
               </div>
-              {searchMessage?.itemIndex === currentItemIndex && (
-                <p role="status" className="mt-2 text-xs text-amber-800">
-                  {searchMessage.text}
-                </p>
-              )}
+              {/* Always present: screen readers announce changes in a status that already exists. */}
+              <p role="status" className={searchMessage ? 'mt-2 text-xs text-amber-800' : 'sr-only'}>
+                {searchMessage}
+              </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <form
                   className="flex items-center gap-1"
@@ -364,8 +369,9 @@ export function MappingScreen({
                     const q = searchQuery.trim();
                     if (!q || isSearching) return;
                     setSearchMessage(null);
+                    const visit = itemVisit.current;
                     const text = await onSearch(q);
-                    setSearchMessage(text ? { itemIndex: currentItemIndex, text } : null);
+                    if (visit === itemVisit.current) setSearchMessage(text);
                   }}
                 >
                   <input
