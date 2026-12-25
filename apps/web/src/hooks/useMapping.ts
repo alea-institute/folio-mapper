@@ -18,10 +18,13 @@ import { useLLMStore } from '../store/llm-store';
  *  Ensures item 2 arrives almost immediately after item 1. */
 const BATCH_SEQUENCE = [1, 2, 4, 8, 16];
 
-/** True when the LLM failed for every item that had candidates to judge. */
-function providerNeverAnswered(metadata: PipelineItemMetadata[]): boolean {
+/** One failed item can be a timeout or a refused text. Two in a row are the provider. */
+const MAX_UNANSWERED_ITEMS = 2;
+
+/** Count the judged items of a batch, and those the LLM provider answered. */
+function countAnswers(metadata: PipelineItemMetadata[]): { sent: number; answered: number } {
   const sent = metadata.filter((item) => item.stage3_judged_count > 0);
-  return sent.length > 0 && sent.every((item) => item.judge_unavailable);
+  return { sent: sent.length, answered: sent.filter((item) => !item.judge_unavailable).length };
 }
 
 /**
@@ -170,6 +173,8 @@ export function useMapping() {
 
       let pipelineOffset = 0;
       let pipelineStep = 0;
+      let unanswered = 0;
+      let everAnswered = false;
       while (pipelineOffset < items.length) {
         if (controller.signal.aborted) break;
 
@@ -178,7 +183,10 @@ export function useMapping() {
         try {
           const response = await fetchPipelineCandidates(batch, llmConfig, 0, 10, branches);
           if (controller.signal.aborted) break;
-          if (providerNeverAnswered(response.pipeline_metadata)) {
+          const { sent, answered } = countAnswers(response.pipeline_metadata);
+          unanswered = answered > 0 ? 0 : unanswered + sent;
+          everAnswered ||= answered > 0;
+          if (unanswered >= MAX_UNANSWERED_ITEMS) {
             // The server answers even when the provider does not. More batches would
             // fail the same way, so say so and keep the keyword results.
             useLLMStore.getState().setConnectionStatus(llmConfig.provider as LLMProviderType, 'invalid');
@@ -200,6 +208,10 @@ export function useMapping() {
         }
         pipelineOffset += size;
         pipelineStep++;
+      }
+      // A list too short for the check above still has to report the failure.
+      if (!controller.signal.aborted && unanswered > 0 && !everAnswered) {
+        useLLMStore.getState().setConnectionStatus(llmConfig.provider as LLMProviderType, 'invalid');
       }
 
       setPipelineEnhancing(false);

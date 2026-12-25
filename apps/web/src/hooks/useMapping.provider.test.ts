@@ -24,13 +24,13 @@ const answer = (batch: ParseItem[]) => ({
   branches_available: [],
 });
 
-async function run(metadata: (item: ParseItem) => Partial<PipelineItemMetadata>) {
+async function run(metadata: (item: ParseItem) => Partial<PipelineItemMetadata>, list = items) {
   vi.mocked(fetchPipelineCandidates).mockImplementation(async (batch) => ({
     mapping: answer(batch),
     pipeline_metadata: batch.map((i) => ({ item_index: i.index, ...metadata(i) }) as PipelineItemMetadata),
   }));
   const { result } = renderHook(() => useMapping());
-  await act(() => result.current.loadPipelineCandidates(items, llm));
+  await act(() => result.current.loadPipelineCandidates(list, llm));
   return {
     batches: vi.mocked(fetchPipelineCandidates).mock.calls.length,
     status: useLLMStore.getState().configs.custom.connectionStatus,
@@ -44,10 +44,23 @@ beforeEach(() => {
 });
 
 it('marks the provider disconnected and stops when it never answers', async () => {
+  // The first batch holds one item, which could fail alone. The second settles it.
   expect(await run(() => ({ stage3_judged_count: 2, judge_unavailable: true }))).toEqual({
+    batches: 2,
+    status: 'invalid',
+  });
+});
+
+it('marks the provider disconnected when it does not answer for a list of one', async () => {
+  expect(await run(() => ({ stage3_judged_count: 2, judge_unavailable: true }), items.slice(0, 1))).toEqual({
     batches: 1,
     status: 'invalid',
   });
+});
+
+it.each([['first', 0], ['last', 3]])('goes on when only the %s item fails', async (_name, index) => {
+  const one = (i: ParseItem) => ({ stage3_judged_count: 2, judge_unavailable: i.index === index });
+  expect(await run(one)).toEqual({ batches: 3, status: 'valid' });
 });
 
 it('goes on when the provider fails for some items only', async () => {
