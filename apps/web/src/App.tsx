@@ -19,6 +19,7 @@ import {
   ModelChooser,
   BranchOptionsPanel,
   SyntheticDataPanel,
+  RestartDialog,
   SessionPickerModal,
   ExportView,
   SuggestionEditModal,
@@ -121,6 +122,7 @@ export function App() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [showSettings, setShowSettings] = useState(false);
+  const [showRestart, setShowRestart] = useState(false);
   const [showFolioModal, setShowFolioModal] = useState(false);
   const [isFolioChecking, setIsFolioChecking] = useState(false);
   const [isFolioUpdating, setIsFolioUpdating] = useState(false);
@@ -763,6 +765,15 @@ export function App() {
     </div>
   );
 
+  const handleStartOver = () => {
+    setShowRestart(false);
+    cancelBatchLoading();
+    mappingState.resetMapping();
+    resetInput();
+    setIsPipelineRun(false);
+    setIsDemoSession(false);
+  };
+
   // Mapping screen uses full-width layout (no centering/padding)
   if (screen === 'mapping') {
     return (
@@ -770,13 +781,7 @@ export function App() {
         <Header
           onOpenSettings={() => setShowSettings(true)}
           onOpenFolioModal={() => setShowFolioModal(true)}
-          onRestart={() => {
-            cancelBatchLoading();
-            mappingState.resetMapping();
-            resetInput();
-            setIsPipelineRun(false);
-            setIsDemoSession(false);
-          }}
+          onRestart={() => setShowRestart(true)}
           onSaveSession={session.downloadSession}
           onOpenExport={() => exportState.setShowExportModal(true)}
           onNewTab={session.handleNewTab}
@@ -788,6 +793,13 @@ export function App() {
           folioUpdateStatus={folioUpdateStatus}
           folioUpdateDetail={folioUpdateDetail}
         />
+        {showRestart && (
+          <RestartDialog
+            totalItems={mappingState.totalItems || (parseResult?.items.length ?? 0)}
+            onRestart={handleStartOver}
+            onClose={() => setShowRestart(false)}
+          />
+        )}
         {saveFailedBanner}
         {unreadableBanner}
         {showDisconnectToast && (
@@ -1035,13 +1047,7 @@ export function App() {
                 </button>
               )}
               <button
-                onClick={() => {
-                  cancelBatchLoading();
-                  mappingState.resetMapping();
-                  resetInput();
-                  setIsPipelineRun(false);
-                  setIsDemoSession(false);
-                }}
+                onClick={handleStartOver}
                 className="mt-4 rounded bg-gray-200 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-300"
               >
                 Start Over

@@ -41,6 +41,7 @@ test('Save writes a small file for a long list, and the file loads again', async
   expect(statSync(saved).size).toBeLessThan(3_000_000);
 
   await page.getByRole('button', { name: 'Restart' }).click();
+  await page.getByRole('button', { name: 'Start over' }).click();
   await upload(saved);
   await expect(page.getByText('Row 299', { exact: true }).first()).toBeVisible();
   await expect(page.getByPlaceholder('Add a note for this item...')).toHaveValue('Last row');
