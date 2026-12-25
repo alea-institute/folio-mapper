@@ -78,3 +78,26 @@ export function generateIssueBody(
 
   return lines.join('\n');
 }
+
+/**
+ * Longest link to open. GitHub answers a longer request line than about 8,000
+ * characters with an error page, and its sign-in page encodes the link again.
+ */
+const MAX_LINK_LENGTH = 6000;
+
+/**
+ * Link to a new issue. `isComplete` is false when the text does not fit in a
+ * link: the link then holds the title and `placeholder` instead.
+ */
+export function newIssueLink(
+  repositoryUrl: string,
+  title: string,
+  body: string,
+  placeholder: string,
+): { url: string; isComplete: boolean } {
+  const linkFor = (text: string) =>
+    `${repositoryUrl}/issues/new?${new URLSearchParams({ title, body: text })}`;
+  const url = linkFor(body);
+  if (url.length <= MAX_LINK_LENGTH) return { url, isComplete: true };
+  return { url: linkFor(placeholder), isComplete: false };
+}

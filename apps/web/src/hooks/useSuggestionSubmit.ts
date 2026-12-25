@@ -1,17 +1,18 @@
 import { useState, useCallback } from 'react';
-import { generateIssueTitle, generateIssueBody, buildGitHubHeaders } from '@folio-mapper/core';
+import { generateIssueTitle, generateIssueBody, newIssueLink, buildGitHubHeaders } from '@folio-mapper/core';
 import type { SubmissionMetadata } from '@folio-mapper/core';
 import { useMappingStore } from '../store/mapping-store';
 import { useLLMStore } from '../store/llm-store';
 
 const ALEA_REPO_OWNER = 'alea-institute';
 const ALEA_REPO_NAME = 'FOLIO';
-const GITHUB_NEW_ISSUE_URL = `https://github.com/${ALEA_REPO_OWNER}/${ALEA_REPO_NAME}/issues/new`;
+const REPOSITORY_URL = `https://github.com/${ALEA_REPO_OWNER}/${ALEA_REPO_NAME}`;
 
 export function useSuggestionSubmit() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionResult, setSubmissionResult] = useState<{ url: string; number: number } | null>(null);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const [pasteNotice, setPasteNotice] = useState<string | null>(null);
   const [showSubmissionModal, setShowSubmissionModal] = useState(false);
 
   const buildMetadata = useCallback((): SubmissionMetadata => {
@@ -47,13 +48,26 @@ export function useSuggestionSubmit() {
 
   const handleCopyAndOpen = useCallback(async () => {
     const { title, body } = getIssueContent();
+    let copied = true;
     try {
       await navigator.clipboard.writeText(body);
     } catch {
-      // Fallback: select-and-copy not possible in all contexts, but try
+      copied = false; // Browsers offer the clipboard only on HTTPS and localhost.
     }
-    const params = new URLSearchParams({ title, body });
-    window.open(`${GITHUB_NEW_ISSUE_URL}?${params.toString()}`, '_blank');
+    const { url, isComplete } = newIssueLink(
+      REPOSITORY_URL,
+      title,
+      body,
+      'Paste the text from FOLIO Mapper here.',
+    );
+    if (isComplete) setPasteNotice(null);
+    else if (copied) setPasteNotice('This text is too long for a link. Paste it into the GitHub page.');
+    else {
+      setPasteNotice(
+        'This text is too long for a link, and the browser blocked the copy. Copy it from Preview, then paste it into the GitHub page.',
+      );
+    }
+    window.open(url, '_blank');
   }, [getIssueContent]);
 
   const handleSubmitWithToken = useCallback(async (pat: string) => {
@@ -92,6 +106,7 @@ export function useSuggestionSubmit() {
   const resetSubmission = useCallback(() => {
     setSubmissionResult(null);
     setSubmissionError(null);
+    setPasteNotice(null);
   }, []);
 
   return {
@@ -100,6 +115,7 @@ export function useSuggestionSubmit() {
     isSubmitting,
     submissionResult,
     submissionError,
+    pasteNotice,
     getIssueContent,
     handleCopyAndOpen,
     handleSubmitWithToken,
