@@ -234,7 +234,8 @@ describe('autosave', () => {
     const raw = [...local.data].find(([key]) => key.endsWith('-mapping'))![1];
     expect(raw.startsWith('{')).toBe(false);
     // Lone surrogates and control characters do not survive in all of them.
-    expect(/[\0-\x1f\ud800-\udfff]/.test(raw)).toBe(false);
+    const unsafe = [...raw].filter((c) => c < ' ' || (c >= '\ud800' && c <= '\udfff'));
+    expect(unsafe).toEqual([]);
   });
 
   it('saves an ordinary list as readable text', async () => {

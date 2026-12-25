@@ -18,7 +18,10 @@ function longSession() {
           ...source.candidates[0],
           iri_hash: `R${i}x${c}`,
           label: `Concept ${i}x${c}`,
-          hierarchy_path: [{ label: `Concept ${i}x${c}`, iri_hash: `R${i}x${c}` }],
+          hierarchy_path: [
+            { label: source.branch, iri_hash: 'root' },
+            { label: `Concept ${i}x${c}`, iri_hash: `R${i}x${c}` },
+          ],
           definition: `Definition ${i * 7919 + c * 104729} `.repeat(20),
           score: 90 - c,
         })),
