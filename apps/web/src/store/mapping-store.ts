@@ -399,7 +399,9 @@ export const useMappingStore = create<MappingState>()(
               visible.push(candidate.iri_hash);
             }
           }
-          updatedSelections[i] = visible;
+          // The cutoff can hide a concept that the app selected on its own. Accepting
+          // the defaults must not take it away.
+          updatedSelections[i] = [...new Set([...defaults, ...visible])];
           updatedStatuses[i] = 'completed';
         }
 
