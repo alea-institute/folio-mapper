@@ -57,6 +57,10 @@ def _read_quoted_cells(text: str) -> list[list[str]] | None:
         rows = list(csv.reader(io.StringIO(text, newline=""), delimiter="\t", strict=True))
     except csv.Error:
         return None
+    # A cell that spans rows and columns comes from two stray quotes, not from a
+    # spreadsheet. Reading it as one cell would merge those rows.
+    if any("\t" in cell and ("\n" in cell or "\r" in cell) for row in rows for cell in row):
+        return None
     escaped = any(char in cell for row in rows for cell in row for char in '\n\r\t"')
     return rows if escaped else None
 

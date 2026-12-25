@@ -398,6 +398,12 @@ def test_ordinary_quotes_in_tabbed_text_stay_in_the_item():
     assert [item.text for item in result.items] == ['"Force majeure"', '"Act of God" clause']
 
 
+def test_stray_quotes_do_not_merge_the_rows_between_them():
+    result = parse_text('Topic\tCode\n"Act of God\t1\nTorts\t2\nTax"\t3\nWills\t4')
+
+    assert [item.text for item in result.items] == ['"Act of God', "Torts", 'Tax"', "Wills"]
+
+
 def test_numbered_list_paste_keeps_the_text_not_the_numbers():
     result = parse_text("1.\tContracts\n2.\tTorts\n3.\tTax")
 
