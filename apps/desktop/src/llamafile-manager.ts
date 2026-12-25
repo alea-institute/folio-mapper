@@ -51,6 +51,8 @@ export class LlamafileManager {
   private process: ChildProcess | null = null;
   private runtimeDownload: AbortController | null = null;
   private stopped = false;
+  /** Older runtimes open a browser without `--nobrowser`; newer ones refuse the flag. */
+  private refusesNoBrowser = false;
   private port: number;
   private basePath: string;
   private status: LlamafileStatus = { state: "idle" };
@@ -464,7 +466,7 @@ export class LlamafileManager {
 
     const args = [
       "--server",
-      "--nobrowser",
+      ...(this.refusesNoBrowser ? [] : ["--nobrowser"]),
       "--host", "127.0.0.1",
       "--port", String(this.port),
       "-m", modelPath,
@@ -481,6 +483,7 @@ export class LlamafileManager {
     });
 
     child.stderr.on("data", (data: Buffer) => {
+      if (data.includes("invalid argument: --nobrowser")) this.refusesNoBrowser = true;
       log.warn(`[llamafile] ${data.toString().trimEnd()}`);
     });
 
@@ -508,6 +511,9 @@ export class LlamafileManager {
       await this.waitForReady(child, () => failure);
     } catch (err) {
       await this.stopServer(); // A late start would hold the port of the next try
+      if (this.refusesNoBrowser && args.includes("--nobrowser") && !this.stopped) {
+        return this.start(activeEntry);
+      }
       throw err;
     }
 

@@ -252,6 +252,23 @@ describe.skipIf(process.platform === "win32")("starting the model", () => {
     });
   });
 
+  it("starts a runtime that refuses the --nobrowser flag", async () => {
+    // llamafile 0.10.7 ends with this message.
+    installRuntime(
+      "0.10.7",
+      RUNTIME.replace(
+        "\n",
+        `\nif (process.argv.includes("--nobrowser")) {
+  console.error("error: invalid argument: --nobrowser");
+  process.exit(1);
+}\n`,
+      ),
+    );
+    installModel();
+    await manager.setup();
+    expect(manager.getStatus()).toMatchObject({ state: "ready", runtimeVersion: "0.10.7" });
+  });
+
   it("starts the chosen model after a failed setup", async () => {
     installRuntime("0.9.0");
     installModel(OTHER.filename);
