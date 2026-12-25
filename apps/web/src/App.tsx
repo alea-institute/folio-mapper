@@ -191,6 +191,7 @@ export function App() {
   }, [owlUpdateRaw?.update_status]);
 
   const saveFailed = useSaveStatus((s) => s.failed);
+  const sessionUnreadable = useSaveStatus((s) => s.unreadable);
 
   // Toast banner on valid → invalid transition
   const [showDisconnectToast, setShowDisconnectToast] = useState(false);
@@ -737,6 +738,24 @@ export function App() {
     </div>
   );
 
+  const unreadableBanner = sessionUnreadable && (
+    <div
+      role="alert"
+      className="flex items-center justify-center gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800"
+    >
+      <span>
+        A saved session could not be read in full. It stays in this browser, and new work saves
+        separately.
+      </span>
+      <button
+        onClick={() => useSaveStatus.setState({ unreadable: false })}
+        className="shrink-0 rounded border border-amber-300 px-2 py-1 font-medium hover:bg-amber-100"
+      >
+        Dismiss
+      </button>
+    </div>
+  );
+
   // Mapping screen uses full-width layout (no centering/padding)
   if (screen === 'mapping') {
     return (
@@ -763,6 +782,7 @@ export function App() {
           folioUpdateDetail={folioUpdateDetail}
         />
         {saveFailedBanner}
+        {unreadableBanner}
         {showDisconnectToast && (
           <div className="flex items-center justify-center gap-2 bg-amber-50 px-4 py-2 text-sm text-amber-800 border-b border-amber-200">
             <span className="h-2 w-2 rounded-full bg-amber-500" />
@@ -1018,6 +1038,7 @@ export function App() {
   return (
     <AppShell onOpenSettings={() => setShowSettings(true)} onOpenFolioModal={() => setShowFolioModal(true)} onNewTab={session.handleNewTab} onOpenSessionPicker={session.handleOpenSessionPicker} llmStatus={llmStatus} llmProviderLabel={llmProviderLabel} embeddingStatus={embeddingStatus} embeddingDetail={embeddingDetail} folioUpdateStatus={folioUpdateStatus} folioUpdateDetail={folioUpdateDetail}>
       {saveFailedBanner}
+      {unreadableBanner}
       {settingsModal}
       {showMigrationNotice && (
         <div className="flex items-center justify-center gap-2 border-b border-blue-200 bg-blue-50 px-4 py-2 text-sm text-blue-800">

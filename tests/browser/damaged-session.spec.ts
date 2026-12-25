@@ -50,3 +50,26 @@ test('a session that cannot be shown offers a new one', async ({ session }) => {
   await page.getByRole('link', { name: 'Open a New Session' }).click();
   await expect(items(page)).toHaveValue('');
 });
+
+test('a saved session that cannot be read stays, and the app says so', async ({ session }) => {
+  await session.visit();
+  const { page } = session;
+  await items(page).fill('Contract Law');
+  await page.reload(); // Leaving the page saves it.
+  await expect(items(page)).toHaveValue('Contract Law');
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('damaged')) return;
+    sessionStorage.setItem('damaged', 'yes');
+    for (const key of Object.keys(localStorage)) {
+      if (key.endsWith('-input')) localStorage.setItem(key, 'damaged text');
+    }
+  });
+  await page.reload();
+  const notice = page.getByRole('alert').filter({ hasText: 'could not be read in full' });
+  await expect(notice).toBeVisible();
+  await items(page).fill('Tort Law');
+  await page.reload();
+  await expect(items(page)).toHaveValue('Tort Law');
+  await expect(notice).toBeHidden();
+  expect(await page.evaluate(() => Object.values({ ...localStorage }))).toContain('damaged text');
+});
