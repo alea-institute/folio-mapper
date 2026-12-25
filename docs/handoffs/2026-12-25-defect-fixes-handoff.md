@@ -1,6 +1,6 @@
 ---
 title: "folio-mapper: defect fixes handoff"
-summary: "Seventeen open pull requests, one per cause: ontology loading, keyword search, sessions, downloads, and exports. This file gives the merge order and what remains."
+summary: "Seventeen pull requests, one per cause: ontology loading, keyword search, sessions, downloads, and exports. This file gives the merge order and what remains."
 created_at: "2026-12-25"
 repository: "folio-mapper"
 branch: "main"
@@ -21,8 +21,8 @@ Nothing here is merged. Each pull request holds one cause, a test that fails on 
 | #100 | During an ontology update, a concept can briefly fall under "Unknown" |
 | #101 | `OWL_UPDATE_BRANCH` does not apply to the first load. Contains #100 |
 | #105 | The first update check ignores the age of the cached file. Contains #101 |
-| #99 | A keyword search compares every label in Python: 3.1 s per item, now 0.8 s |
-| #109 | "Québec" does not find "Quebec"; soft hyphens and ligatures hide exact matches |
+| #117, replaces #99 | A keyword search compares every label in Python: 3.1 s per item, now 0.8 s |
+| #118, replaces #109 | "Québec" does not find "Quebec"; soft hyphens and ligatures hide exact matches |
 | #111 | A restart changes which candidates an item gets |
 | #110 | Excel turns "=Contracts & Torts" into a formula and "#N/A" into an error |
 | #112 | The HTML report keeps the table after the user unticks it |
@@ -39,16 +39,21 @@ One lead was already fixed: since #50, an export during background loading skips
 
 ## Merge order
 
-1. **Test first:** #107. Five branches (#99, #101, #108, #112, #114) already contain it, because CI hit that failure there.
+1. **Test first:** #107. Five branches (#117, #101, #108, #112, #114) already contain it, because CI hit that failure there.
 2. **Ontology:** #100, #101, #105, in this order.
-3. **Search:** #99, #109, #111.
+3. **Search:** #117, #118, #111. Close #99 and #109.
 4. **Export:** #110, #112, #113, #114, #115.
 5. **Interface and desktop:** #102, #103, #104, #106, #108.
 6. **This handoff.**
 
-In this order, every branch merges without a conflict. Use merge commits: after a squash of #100, #101 conflicts with it.
+In this order, every branch merges without a conflict. Use merge commits: after a plain squash of #100, #101 and #105 conflict in `backend/app/services/folio_service.py`. A squash works only if each stacked branch replays its own change alone. That gives the same files as the merge commits.
 
-A local merge of all of them passed every suite: 879 API tests (31 skipped, plus the 9 described below), Vitest 61, 84, 259, and 47 for core, ui, web, and desktop, and 66 browser tests. Lint and type checks exit 0.
+A review on 2026-12-25 found two defects. Each replacement holds the original commits plus one fix:
+
+- **#99** dropped short labels that match as a whole, such as "EG" for "esg". #117 keeps them, at about the same speed.
+- **#109** turned "Trademark™" into "TrademarkTM", which hid its matches, and joined words around a zero-width space. #118 treats both characters as a space.
+
+A local merge of all of them passed every suite: 896 API tests (31 skipped), Vitest 61, 84, 259, and 47 for core, ui, web, and desktop, and 66 browser tests. Lint and type checks exit 0. That run answered the provider hostnames from a test stub, because the sandbox has no DNS for them.
 
 ## Constraints
 
