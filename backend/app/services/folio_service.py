@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import threading
 import unicodedata
 from functools import lru_cache
@@ -566,6 +567,46 @@ def _spacy_word_similarity(word_a: str, word_b: str) -> float:
     return word_similarity(word_a, word_b)
 
 
+def _is_other_script(char: str) -> bool:
+    """True for a letter outside the Latin alphabet, such as 刑 or क."""
+    return char.isalpha() and ord(char) > 0x24F and not 0x1E00 <= ord(char) <= 0x1EFF
+
+
+_UNSPACED = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]+")
+
+
+def _other_script_parts(text: str) -> set[str]:
+    """Return the words of a text that are not in Latin script.
+
+    Chinese and Japanese put no spaces between words, so pairs of characters stand in.
+    """
+    parts: set[str] = set()
+    for word in text.casefold().split():
+        for run in _UNSPACED.findall(word):
+            parts.update(run[i : i + 2] for i in range(max(len(run) - 1, 1)))
+        word = _UNSPACED.sub("", word).strip(".,;:!?()[]\"'/-–—")
+        if any(map(_is_other_script, word)):
+            parts.add(word)
+    return parts
+
+
+def _other_script_score(term: str, synonyms: list[str]) -> float:
+    """Score a term against FOLIO's translations in the same script.
+
+    The library reads only the letters A to Z, so such a term scored zero even when it
+    was the translation itself. A full match counts as much as one in Latin script: 82.
+    """
+    wanted = _other_script_parts(term)
+    if not wanted:
+        return 0.0
+    best = 0.0
+    for synonym in synonyms:
+        parts = _other_script_parts(synonym) if not synonym.isascii() else None
+        if parts:
+            best = max(best, 2 * len(wanted & parts) / (len(wanted) + len(parts)))
+    return round(best * 82, 1)
+
+
 def _compute_relevance_score(
     query_content: set[str],
     query_full: str,
@@ -581,7 +622,7 @@ def _compute_relevance_score(
     short-circuit, containment floors, preferred-label/synonym/definition bands and the
     specificity penalty — now lives in the library.
     """
-    return _lib_compute_relevance_score(
+    score = _lib_compute_relevance_score(
         query_content,
         query_full,
         label,
@@ -591,6 +632,7 @@ def _compute_relevance_score(
         use_vectors=True,
         word_similarity=_spacy_word_similarity,
     )
+    return score if query_full.isascii() else max(score, _other_script_score(query_full, synonyms))
 
 
 # Characters that text copied from PDFs, Word, or web pages carries without showing them.
