@@ -497,10 +497,12 @@ export const useMappingStore = create<MappingState>()(
 
         const updatedGroups = [...item.branch_groups];
         const newBranchStates = { ...branchStates };
-        const newHashes: string[] = [];
+        const matches: string[] = [];
 
         for (const group of searchItem.branch_groups) {
           if (group.candidates.length === 0) continue;
+          // The filter shows every match, also those that were already listed.
+          for (const c of group.candidates) matches.push(c.iri_hash);
 
           const existingGroup = updatedGroups.find((g) => g.branch === group.branch);
           if (existingGroup) {
@@ -508,7 +510,6 @@ export const useMappingStore = create<MappingState>()(
             const newCandidates = group.candidates.filter((c) => !existingHashes.has(c.iri_hash));
             if (newCandidates.length > 0) {
               existingGroup.candidates = [...existingGroup.candidates, ...newCandidates];
-              for (const c of newCandidates) newHashes.push(c.iri_hash);
             }
           } else {
             updatedGroups.push({
@@ -516,7 +517,6 @@ export const useMappingStore = create<MappingState>()(
               branch_color: group.branch_color,
               candidates: group.candidates,
             });
-            for (const c of group.candidates) newHashes.push(c.iri_hash);
           }
 
           if (!(group.branch in newBranchStates)) {
@@ -536,7 +536,10 @@ export const useMappingStore = create<MappingState>()(
         set({
           mappingResponse: { ...mappingResponse, items },
           branchStates: newBranchStates,
-          searchFilterHashes: newHashes.length > 0 ? newHashes : null,
+          // The user may have moved to another item, which these matches do not belong to.
+          ...(itemIndex === get().currentItemIndex && {
+            searchFilterHashes: matches.length > 0 ? matches : null,
+          }),
         });
       },
 

@@ -126,10 +126,11 @@ export function CandidateTree({
       const isMandatory = branchStates[group.branch] === 'mandatory';
       const sorted = [...group.candidates].sort((a, b) => b.score - a.score);
       let visible: FolioCandidate[];
-      if (showAll) {
-        visible = sorted;
+      if (showAll || (filterSet && !isMandatory)) {
+        visible = sorted; // The search filter below replaces the cutoff.
       } else if (isMandatory) {
-        visible = sorted.slice(0, Math.max(topN, 3));
+        // Search matches stay visible below the branch's own cutoff too.
+        visible = sorted.filter((c, i) => i < Math.max(topN, 3) || filterSet?.has(c.iri_hash));
       } else {
         visible = selectVisibleCandidates(sorted, threshold);
       }
@@ -199,11 +200,11 @@ export function CandidateTree({
         // Non-mandatory branches: global threshold filtering
         const sorted = [...group.candidates].sort((a, b) => b.score - a.score);
         let visibleCandidates: FolioCandidate[];
-        if (showAll) {
-          visibleCandidates = sorted;
+        if (showAll || (filterSet && !isMandatory)) {
+          visibleCandidates = sorted; // The search filter below replaces the cutoff.
         } else if (isMandatory) {
           const branchLimit = Math.max(topN, 3);
-          visibleCandidates = sorted.slice(0, branchLimit);
+          visibleCandidates = sorted.filter((c, i) => i < branchLimit || filterSet?.has(c.iri_hash));
         } else {
           visibleCandidates = selectVisibleCandidates(sorted, threshold);
         }

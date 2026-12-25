@@ -371,3 +371,33 @@ describe('mapping-store', () => {
     });
   });
 });
+
+describe('mergeSearchResults', () => {
+  const found = (...hashes: string[]): MappingResponse => {
+    const [group] = mockResponse.items[0].branch_groups;
+    const candidates = hashes.map((iri_hash) => ({ ...group.candidates[0], iri_hash }));
+    return {
+      ...mockResponse,
+      items: [{ ...mockResponse.items[0], branch_groups: [{ ...group, candidates }] }],
+    };
+  };
+
+  beforeEach(() => {
+    useMappingStore.getState().resetMapping();
+    useMappingStore.getState().startMapping(structuredClone(mockResponse));
+  });
+
+  it('filters to every match, listed before or new', () => {
+    useMappingStore.getState().mergeSearchResults(0, found('Rtest2', 'Rnew'));
+    expect(useMappingStore.getState().searchFilterHashes).toEqual(['Rtest2', 'Rnew']);
+  });
+
+  it('does not filter another item that the user has moved to', () => {
+    useMappingStore.getState().goToItem(1);
+    useMappingStore.getState().mergeSearchResults(0, found('Rnew'));
+    const { searchFilterHashes, mappingResponse } = useMappingStore.getState();
+    expect(searchFilterHashes).toBeNull();
+    const [group] = mappingResponse!.items[0].branch_groups;
+    expect(group.candidates.map((c) => c.iri_hash)).toContain('Rnew');
+  });
+});

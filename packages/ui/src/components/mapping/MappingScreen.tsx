@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import type {
   BranchGroup,
   BranchSortMode,
@@ -66,7 +66,8 @@ interface MappingScreenProps {
   onDefaultTopNChange: (value: number) => void;
   onSetBranchSortMode: (mode: BranchSortMode) => void;
   onSetCustomBranchOrder: (order: string[]) => void;
-  onSearch: (query: string) => Promise<void>;
+  /** Returns what to tell the user when the search changed nothing on screen. */
+  onSearch: (query: string) => Promise<string | null>;
   isSearching: boolean;
   onSetNote: (itemIndex: number, text: string) => void;
   onStatusFilterChange: (filter: StatusFilter) => void;
@@ -188,6 +189,8 @@ export function MappingScreen({
 }: MappingScreenProps) {
   const [showBranchOptions, setShowBranchOptions] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchMessage, setSearchMessage] = useState<string | null>(null);
+  const itemVisit = useRef(0);
   const [expandAllSignal, setExpandAllSignal] = useState(0);
   const [collapseAllSignal, setCollapseAllSignal] = useState(0);
   const [expandOneLevelSignal, setExpandOneLevelSignal] = useState(0);
@@ -195,8 +198,13 @@ export function MappingScreen({
   const [notesNudge, setNotesNudge] = useState(false);
   const [graphTarget, setGraphTarget] = useState<{ iriHash: string; label: string } | null>(null);
 
-  // Clear notes nudge and search query when navigating to a different item
-  useEffect(() => { setNotesNudge(false); setSearchQuery(''); }, [currentItemIndex]);
+  // Clear notes nudge, search query, and search message when navigating to a different item
+  useEffect(() => {
+    itemVisit.current++;
+    setNotesNudge(false);
+    setSearchQuery('');
+    setSearchMessage(null);
+  }, [currentItemIndex]);
 
   const currentItem: ItemMappingResult | undefined = mappingResponse.items[currentItemIndex];
   const currentSelections = selections[currentItemIndex] || [];
@@ -274,11 +282,11 @@ export function MappingScreen({
           const isMandatory = branchStates[g.branch] === 'mandatory';
           const sorted = [...g.candidates].sort((a, b) => b.score - a.score);
           let candidates: typeof sorted;
-          if (showAll) {
-            candidates = sorted;
+          if (showAll || (searchFilterSet && !isMandatory)) {
+            candidates = sorted; // The search filter below replaces the cutoff.
           } else if (isMandatory) {
             const branchLimit = Math.max(safeTopN, 3);
-            candidates = sorted.slice(0, branchLimit);
+            candidates = sorted.filter((c, i) => i < branchLimit || searchFilterSet?.has(c.iri_hash));
           } else {
             candidates = selectVisibleCandidates(sorted, effectiveThreshold);
           }
@@ -350,6 +358,10 @@ export function MappingScreen({
               <div className="rounded-lg border-2 border-blue-200 bg-blue-50 p-3">
                 <PrescanDisplay itemText={currentItem.item_text} segments={prescanSegments ?? null} />
               </div>
+              {/* Always present: screen readers announce changes in a status that already exists. */}
+              <p role="status" className={searchMessage ? 'mt-2 text-xs text-amber-800' : 'sr-only'}>
+                {searchMessage}
+              </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <form
                   className="flex items-center gap-1"
@@ -357,7 +369,10 @@ export function MappingScreen({
                     e.preventDefault();
                     const q = searchQuery.trim();
                     if (!q || isSearching) return;
-                    await onSearch(q);
+                    setSearchMessage(null);
+                    const visit = itemVisit.current;
+                    const text = await onSearch(q);
+                    if (visit === itemVisit.current) setSearchMessage(text);
                   }}
                 >
                   <input
@@ -365,6 +380,7 @@ export function MappingScreen({
                     value={searchQuery}
                     onChange={(e) => {
                       setSearchQuery(e.target.value);
+                      setSearchMessage(null);
                       // Clear filter when user edits the search term
                       if (searchFilterHashes && onClearSearchFilter) onClearSearchFilter();
                     }}

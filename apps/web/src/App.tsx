@@ -661,7 +661,10 @@ export function App() {
     try {
       // null in demo sessions → free symbolic search, no token cost
       const llmConfig = resolveLlmConfig(llmState.activeProvider, llmState.configs, isDemoSession);
-      await searchCandidates(query, mappingState.currentItemIndex, llmConfig);
+      const matches = await searchCandidates(query, mappingState.currentItemIndex, llmConfig);
+      return matches === 0 ? `FOLIO has no match for “${query}”.` : null;
+    } catch {
+      return 'The search failed. Check your connection, then try again.';
     } finally {
       setIsSearching(false);
     }
