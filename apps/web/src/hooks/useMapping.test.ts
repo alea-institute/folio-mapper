@@ -5,7 +5,8 @@ import { useMappingStore } from '../store/mapping-store';
 import { useMapping } from './useMapping';
 import { loadSessionFromObject } from './useSession';
 
-const { fetchCandidates, fetchPipelineCandidates } = vi.hoisted(() => ({
+const { fetchCandidates, fetchPipelineCandidates, fetchMandatoryFallback } = vi.hoisted(() => ({
+  fetchMandatoryFallback: vi.fn(),
   fetchCandidates: vi.fn(),
   fetchPipelineCandidates: vi.fn(),
 }));
@@ -13,6 +14,7 @@ vi.mock('@folio-mapper/core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@folio-mapper/core')>()),
   fetchCandidates,
   fetchPipelineCandidates,
+  fetchMandatoryFallback,
 }));
 
 const parseItems = (...texts: string[]): ParseItem[] => texts.map((text, index) => ({ text, index, ancestry: [] }));
@@ -85,6 +87,57 @@ describe('useMapping runs', () => {
     });
 
     expect(useMappingStore.getState().isPipelineEnhancing).toBe(false);
+  });
+});
+
+describe('an answer for one item that arrives after another list took its place', () => {
+  const group = {
+    branch: 'Location',
+    branch_color: '#000',
+    candidates: [{ label: 'Paris', iri: 'Rparis', iri_hash: 'Rparis', definition: null, synonyms: [],
+      branch: 'Location', branch_color: '#000', hierarchy_path: [], score: 90 }],
+  };
+  const groups = () => useMappingStore.getState().mappingResponse?.items[0].branch_groups;
+
+  beforeEach(() => {
+    useMappingStore.getState().resetMapping();
+    fetchCandidates.mockReset().mockImplementation((items: ParseItem[]) => Promise.resolve(respond(items)));
+    fetchMandatoryFallback.mockReset();
+  });
+
+  it.each(['leaves', 'keeps'])('the user %s the list during a fallback', async (action) => {
+    const answer = deferred<unknown>();
+    fetchMandatoryFallback.mockReturnValueOnce(answer.promise);
+    const { result } = renderHook(() => useMapping());
+
+    await act(async () => {
+      await result.current.loadCandidates(parseItems('Old'));
+      const fallback = result.current.loadMandatoryFallback(0, 'Old', { Location: 'mandatory' }, []);
+      if (action === 'leaves') await result.current.loadCandidates(parseItems('New'));
+      answer.resolve({ item_index: 0, fallback_results: [group] });
+      await fallback;
+    });
+
+    expect(groups()).toEqual(action === 'leaves' ? [] : [group]);
+  });
+
+  it.each(['leaves', 'keeps'])('the user %s the list during a search', async (action) => {
+    const { result } = renderHook(() => useMapping());
+    await act(() => result.current.loadCandidates(parseItems('Old')));
+    const answer = deferred<MappingResponse>();
+    fetchCandidates.mockReturnValueOnce(answer.promise);
+
+    await act(async () => {
+      const search = result.current.searchCandidates('Paris', 0);
+      if (action === 'leaves') await result.current.loadCandidates(parseItems('New'));
+      const response = respond(parseItems('Paris'));
+      response.items[0].branch_groups = [group];
+      answer.resolve(response);
+      await search;
+    });
+
+    expect(groups()).toEqual(action === 'leaves' ? [] : [group]);
+    expect(useMappingStore.getState().searchFilterHashes).toEqual(action === 'leaves' ? null : ['Rparis']);
   });
 });
 
