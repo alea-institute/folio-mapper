@@ -14,6 +14,16 @@ os.environ["FOLIO_MAPPER_NO_AUTH"] = "true"
 os.environ["FOLIO_MAPPER_NO_RATE_LIMIT"] = "true"
 
 
+@pytest.fixture(autouse=True)
+def no_ontology_download(monkeypatch):
+    """Fail a test that would load the real ontology, which needs the network."""
+
+    def refuse(*_args, **_kwargs):
+        raise RuntimeError("This test loads the real ontology. Patch get_folio instead.")
+
+    monkeypatch.setattr("folio.FOLIO.__init__", refuse)
+
+
 @pytest.fixture
 def fixtures_dir() -> Path:
     return FIXTURES_DIR

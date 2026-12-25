@@ -202,8 +202,15 @@ def _get_all_branch_names() -> list[str]:
     ]
 
 
+class OntologyUnavailableError(RuntimeError):
+    """The FOLIO ontology is neither in memory nor loadable."""
+
+
 def get_folio() -> FOLIO:
-    """Get the cached FOLIO singleton. Loads from GitHub on first call."""
+    """Get the cached FOLIO singleton. Loads from GitHub on first call.
+
+    Raises OntologyUnavailableError if loading fails. The next call tries again.
+    """
     global _folio_instance, _folio_loading, _folio_error
     if _folio_instance is not None:
         return _folio_instance
@@ -223,7 +230,7 @@ def get_folio() -> FOLIO:
         except Exception as e:
             _folio_error = str(e)
             logger.error("Failed to load FOLIO: %s", e)
-            raise
+            raise OntologyUnavailableError(str(e)) from e
         finally:
             _folio_loading = False
 

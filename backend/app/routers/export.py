@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
@@ -46,9 +48,10 @@ async def export_generate(request: Request, body: ExportRequest) -> Response:
             media_type="application/json",
         )
 
-    expanded = expand_scope(body)
+    # Both steps can load the ontology or walk all of it, so keep them off the event loop.
+    expanded = await asyncio.to_thread(expand_scope, body)
     generator, mime_type, extension = FORMAT_GENERATORS[fmt]
-    data = generator(expanded)
+    data = await asyncio.to_thread(generator, expanded)
 
     filename = f"folio-mappings{extension}"
     return Response(
@@ -62,7 +65,7 @@ async def export_generate(request: Request, body: ExportRequest) -> Response:
 async def export_preview(body: ExportRequest) -> list[ExportPreviewRow]:
     """Return a preview of the export (default 5 rows)."""
     preview_count = body.preview_rows or 5
-    expanded = expand_scope(body)
+    expanded = await asyncio.to_thread(expand_scope, body)
     preview_rows: list[ExportPreviewRow] = []
 
     for row in expanded.rows[:preview_count]:
@@ -107,13 +110,13 @@ async def fetch_translations(
     body: TranslationRequest,
 ) -> dict[str, dict[str, str]]:
     """Fetch translations for a list of IRI hashes."""
-    return get_translations(body.iri_hashes, body.languages)
+    return await asyncio.to_thread(get_translations, body.iri_hashes, body.languages)
 
 
 @router.post("/tree-data")
 async def export_tree_data(body: ExportRequest) -> dict:
     """Return enriched, branch-grouped concepts for tree rendering."""
-    expanded = expand_scope(body)
+    expanded = await asyncio.to_thread(expand_scope, body)
 
     # Group all concepts by branch, deduplicate by iri_hash (keep highest score)
     branch_seen: dict[str, dict[str, dict]] = {}  # branch -> {iri_hash -> concept_dict}
@@ -158,7 +161,7 @@ async def export_tree_data(body: ExportRequest) -> dict:
         for row in expanded.rows
         for concept in row.selected_concepts
     ]
-    ancestor_metadata = collect_ancestor_metadata(all_concepts)
+    ancestor_metadata = await asyncio.to_thread(collect_ancestor_metadata, all_concepts)
 
     return {
         "branches": branches,
