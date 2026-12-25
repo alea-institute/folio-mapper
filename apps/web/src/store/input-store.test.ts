@@ -165,4 +165,22 @@ describe('input-store', () => {
     useInputStore.getState().includeHeaderRow();
     expect(useInputStore.getState().parseResult?.items[0].text).toBe('Agency Law');
   });
+
+  it('leaves a column name out of a one-column list, and brings it back', () => {
+    for (const format of ['flat', 'text_multi'] as const) {
+      const original = { ...mockFlatResult, format };
+      useInputStore.getState().setParseResult(original);
+      useInputStore.getState().leaveOutHeader();
+      expect(useInputStore.getState().parseResult).toMatchObject({
+        headers: ['Contract Law'],
+        items: [{ text: 'Tort Law', index: 0 }],
+        total_items: 1,
+      });
+      // The last item always stays.
+      useInputStore.getState().leaveOutHeader();
+      expect(useInputStore.getState().parseResult?.items).toHaveLength(1);
+      useInputStore.getState().includeHeaderRow();
+      expect(useInputStore.getState().parseResult).toEqual(original);
+    }
+  });
 });
