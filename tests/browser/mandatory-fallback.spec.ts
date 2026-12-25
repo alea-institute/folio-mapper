@@ -114,14 +114,14 @@ test('a match is searched again after a new run has replaced the item', async ({
   await page.locator('input[type=file][accept*=csv]').setInputFiles({
     name: 'list.csv', mimeType: 'text/csv', buffer: Buffer.from('Row\n'),
   });
-  const start = page.getByRole('button', { name: /Continue/ }).first();
-  await start.click();
+  await page.getByRole('button', { name: /Continue/ }).first().click();
   await page.getByRole('button', { name: /Continue/ }).last().click();
   const found = page.getByText('Found by fallback', { exact: true });
   await expect(found).toBeVisible();
 
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await start.click();
+  // #52 names this button "Search again" when the items are unchanged.
+  await page.getByRole('button', { name: /Continue|Search again/ }).first().click();
   await expect.poll(() => runs).toBe(2);
   await expect(found).toBeVisible();
   // The branch without a match keeps its answer.
