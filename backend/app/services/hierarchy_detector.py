@@ -75,6 +75,16 @@ _COLUMN_NAME = re.compile(
 )
 
 
+def is_code(text: str) -> bool:
+    """True for a row number, identifier, or link, as opposed to a label."""
+    text = text.strip()
+    if "://" in text:
+        return True
+    if not _WORD.search(text):
+        return True
+    return len(text.split()) == 1 and any(char.isdigit() for char in text)
+
+
 def _blank_repeated_parents(rows: list[list[str]]) -> list[list[str]]:
     """Blank the leading cells that repeat the row above, as merged cells would.
 
@@ -115,7 +125,7 @@ def read_outline(rows: list[list[str]]) -> list[list[str]] | None:
     if sum(level > top for level in levels) < _MIN_INDENTED_SHARE * len(levels):
         return None
     # Row numbers and codes identify rows; they are not parents.
-    if not any(_WORD.search(row[top]) for row, level in zip(filled, levels) if level == top):
+    if all(is_code(row[top]) for row, level in zip(filled, levels) if level == top):
         return None
     return filled
 

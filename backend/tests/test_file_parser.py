@@ -370,6 +370,8 @@ def test_parse_at_tabular_dimension_limits(extension, monkeypatch):
         "headers": ["Topic", "Code"],
         "source_filename": filename,
         "raw_preview": preview,
+        "columns": ["Topic", "Code"],
+        "label_column": 0,
     }
 
 

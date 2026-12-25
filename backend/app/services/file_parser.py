@@ -11,10 +11,12 @@ from zlib import error as ZlibError
 
 from openpyxl import load_workbook
 from openpyxl.chartsheet import Chartsheet
+from openpyxl.utils import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
 
 from app.models.parse_models import ParseItem, ParseResult
 from app.services.hierarchy_detector import (
+    is_code,
     opens_with_parent,
     parse_hierarchical,
     read_outline,
@@ -34,7 +36,7 @@ MAX_SCANNED_CELLS = 25_000_000
 def detect_headers(rows: list[list[str]]) -> tuple[list[str] | None, list[list[str]]]:
     """Heuristic: if the first row has all non-empty cells and the second row
     has a different pattern, treat the first row as headers."""
-    if len(rows) < 2:
+    if len(rows) < 2 or _starts_with_numbered_row(rows):
         return None, rows
 
     first = rows[0]
@@ -60,10 +62,44 @@ def detect_headers(rows: list[list[str]]) -> tuple[list[str] | None, list[list[s
     return None, rows
 
 
+def _starts_with_numbered_row(rows: list[list[str]]) -> bool:
+    """True if the first row opens with an identifier like every row below it.
+
+    Later columns do not count: a header can hold years or quarters above figures.
+    """
+
+    def numbered(cell: str) -> bool:
+        return is_code(cell) and any(char.isdigit() for char in cell)
+
+    return all(numbered(row[0]) for row in rows if any(cell.strip() for cell in row))
+
+
+def _filled_columns(rows: list[list[str]]) -> list[int]:
+    width = max((len(row) for row in rows), default=0)
+    return [i for i in range(width) if any(i < len(row) and row[i].strip() for row in rows)]
+
+
+def _guess_label_column(rows: list[list[str]], columns: list[int]) -> int:
+    """Return the first column of labels, or the first column if none holds any."""
+    for column in columns:
+        cells = [row[column] for row in rows if column < len(row) and row[column].strip()]
+        if sum(is_code(cell) for cell in cells) <= len(cells) / 2:
+            return column
+    return columns[0]
+
+
 def parse_tabular(
-    rows: list[list[str]], filename: str | None = None, *, infer_headers: bool = True
+    rows: list[list[str]],
+    filename: str | None = None,
+    *,
+    infer_headers: bool = True,
+    headers: list[str] | None = None,
+    column: int | None = None,
 ) -> ParseResult:
-    """Extract tabular items, inferring headers when the caller requests it."""
+    """Extract tabular items, inferring headers when the caller requests it.
+
+    A chosen column holds the items of a flat table, whatever the table's shape.
+    """
     if not rows:
         return ParseResult(
             format="flat",
@@ -73,7 +109,7 @@ def parse_tabular(
         )
 
     first_meaningful_row = 0
-    headers, data_rows = None, rows
+    data_rows = rows
     if infer_headers:
         for row in rows:
             if any(cell.strip() for cell in row):
@@ -84,22 +120,30 @@ def parse_tabular(
         if headers is not None and opens_with_parent(detection_rows):
             headers, data_rows = None, detection_rows
 
-    outline = read_outline(data_rows)
+    outline = read_outline(data_rows) if column is None else None
     if outline is not None:
         result = parse_hierarchical(outline, headers=headers, filename=filename)
         result.raw_preview = data_rows[:5]
         if first_meaningful_row:
             result.raw_preview = rows[:5]
+        if any(sum(bool(cell.strip()) for cell in row) > 1 for row in data_rows):
+            result.columns = _column_names(data_rows, headers)
         return result
 
-    # Flat: extract items from first non-empty column of each row
+    columns = _filled_columns(data_rows)
+    if column is not None and column not in columns:
+        raise ValueError(f"The table has no items in column {column + 1}.")
+    label_column = column
+    if label_column is None and columns:
+        label_column = _guess_label_column(data_rows, columns)
+
+    # Flat: a row without a label keeps its first filled cell, so no row disappears.
     items: list[ParseItem] = []
-    for i, row in enumerate(data_rows):
+    for row in data_rows:
         text = ""
-        for cell in row:
-            if cell.strip():
-                text = cell.strip()
-                break
+        if label_column is not None and label_column < len(row):
+            text = row[label_column].strip()
+        text = text or next((cell.strip() for cell in row if cell.strip()), "")
         if text:
             items.append(ParseItem(text=text, index=len(items)))
 
@@ -112,7 +156,18 @@ def parse_tabular(
         headers=headers,
         source_filename=filename,
         raw_preview=raw_preview,
+        columns=_column_names(data_rows, headers) if len(columns) > 1 else None,
+        label_column=label_column if len(columns) > 1 else None,
     )
+
+
+def _column_names(rows: list[list[str]], headers: list[str] | None) -> list[str]:
+    """Name every column, so the user can move the items to another one."""
+    names = headers or []
+    return [
+        names[i] if i < len(names) and names[i] else f"Column {get_column_letter(i + 1)}"
+        for i in range(max(len(row) for row in rows))
+    ]
 
 
 class _DimensionError(ValueError):
@@ -249,8 +304,11 @@ def _read_text(content: bytes) -> list[list[str]]:
     return [[line] for line in _decode_text(content).splitlines() if line.strip()]
 
 
-def parse_file(content: bytes, filename: str) -> ParseResult:
-    """Dispatch file parsing based on extension."""
+def parse_file(content: bytes, filename: str, column: int | None = None) -> ParseResult:
+    """Dispatch file parsing based on extension.
+
+    A chosen column holds the items instead of the one the parser would pick.
+    """
     ext = Path(filename).suffix.lower()
 
     if ext not in ALLOWED_EXTENSIONS:
@@ -272,7 +330,7 @@ def parse_file(content: bytes, filename: str) -> ParseResult:
         # Imported here because text_parser builds on parse_tabular above.
         from app.services.text_parser import parse_structured_text
 
-        structured = parse_structured_text(_decode_text(content))
+        structured = parse_structured_text(_decode_text(content), column)
         if structured is not None:
             structured.source_filename = filename
             return structured
@@ -280,5 +338,5 @@ def parse_file(content: bytes, filename: str) -> ParseResult:
     else:
         raise ValueError(f"Unsupported file type: {ext}")
 
-    result = parse_tabular(rows, filename=filename)
+    result = parse_tabular(rows, filename=filename, column=column)
     return result

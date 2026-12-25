@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class TextRequest(BaseModel):
     text: str
+    column: int | None = Field(default=None, ge=0)
 
 
 class ParseItem(BaseModel):
@@ -27,3 +28,7 @@ class ParseResult(BaseModel):
     headers: list[str] | None = None
     source_filename: str | None = None
     raw_preview: list[list[str]] | None = None
+    # Set when rows fill several columns, so the user can pick the one with the items.
+    # An outline uses every column, so it has no label column.
+    columns: list[str] | None = None
+    label_column: int | None = None

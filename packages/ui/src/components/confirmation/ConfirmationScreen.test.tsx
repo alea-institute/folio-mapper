@@ -137,4 +137,64 @@ describe('ConfirmationScreen', () => {
     expect(screen.getByRole('status')).toHaveTextContent('replaces your current review');
     expect(screen.queryByRole('button', { name: /back to review/i })).toBeNull();
   });
+
+  describe('item column', () => {
+    const table: ParseResult = { ...flatResult, columns: ['ID', 'Name'], label_column: 1 };
+    const noop = () => {};
+    const actions = { onEdit: noop, onContinue: noop, onTreatAsFlat: noop };
+
+    it('names the column in use and offers the others', () => {
+      const onChooseColumn = vi.fn();
+      render(<ConfirmationScreen result={table} {...actions} onChooseColumn={onChooseColumn} />);
+      const select = screen.getByLabelText('Items come from');
+      expect(select).toHaveValue('1');
+      fireEvent.change(select, { target: { value: '0' } });
+      expect(onChooseColumn).toHaveBeenCalledWith(0);
+    });
+
+    it('says that an outline uses every column', () => {
+      render(
+        <ConfirmationScreen
+          result={{ ...hierarchicalResult, columns: ['Area', 'Topic'] }}
+          {...actions}
+          onChooseColumn={noop}
+        />,
+      );
+      expect(screen.getByRole('option', { name: 'All columns' })).toBeInTheDocument();
+    });
+
+    it('explains why the choice is locked once the source is gone', () => {
+      render(<ConfirmationScreen result={table} {...actions} />);
+      expect(screen.getByLabelText('Items come from')).toBeDisabled();
+      expect(screen.getByText(/load the list again/)).toBeInTheDocument();
+    });
+
+    it('locks every action while another column is read', () => {
+      render(
+        <ConfirmationScreen
+          result={{ ...table, headers: ['ID', 'Name'] }}
+          {...actions}
+          onIncludeHeaderRow={noop}
+          onChooseColumn={noop}
+          existingReview="same-items"
+          onResumeReview={noop}
+          isLoading
+        />,
+      );
+      expect(screen.getByLabelText('Items come from')).toBeDisabled();
+      const buttons = screen.getAllByRole('button');
+      expect(buttons).toHaveLength(4);
+      buttons.forEach((button) => expect(button).toBeDisabled());
+    });
+
+    it('stays away from a one-column list', () => {
+      render(<ConfirmationScreen result={flatResult} {...actions} onChooseColumn={noop} />);
+      expect(screen.queryByLabelText('Items come from')).toBeNull();
+    });
+
+    it('shows why a column could not be read', () => {
+      render(<ConfirmationScreen result={table} {...actions} error="The table has no items in column 3." />);
+      expect(screen.getByRole('alert')).toHaveTextContent('no items in column 3');
+    });
+  });
 });

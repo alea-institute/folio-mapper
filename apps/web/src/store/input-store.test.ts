@@ -120,4 +120,12 @@ describe('input-store', () => {
     ]);
     expect(parseResult).toMatchObject({ total_items: 3, headers: null });
   });
+
+  it('includeHeaderRow takes the label from the item column', () => {
+    useInputStore
+      .getState()
+      .setParseResult({ ...mockFlatResult, headers: ['A1', 'Agency Law'], label_column: 1 });
+    useInputStore.getState().includeHeaderRow();
+    expect(useInputStore.getState().parseResult?.items[0].text).toBe('Agency Law');
+  });
 });
