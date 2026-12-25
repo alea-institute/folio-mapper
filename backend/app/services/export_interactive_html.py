@@ -474,6 +474,7 @@ def generate_interactive_html(request: ExportRequest) -> str:
         el.appendChild(toggle);
       }}
 
+      if (hasChildren) toggle.setAttribute('aria-label', 'Show or hide items under ' + node.label);
       var label = document.createElement('span');
       label.textContent = node.label;
       label.style.overflow = 'hidden';
@@ -489,6 +490,7 @@ def generate_interactive_html(request: ExportRequest) -> str:
           badge.textContent = concepts.length + ' concept' + (concepts.length !== 1 ? 's' : '');
           el.appendChild(badge);
         }}
+        makeButton(el);
         el.onclick = function() {{
           selectedItemIndex = node.item_index;
           selectedConceptIri = null;
@@ -605,6 +607,7 @@ def generate_interactive_html(request: ExportRequest) -> str:
         el.appendChild(score);
       }}
 
+      makeButton(el);
       (function(iri) {{
         el.onclick = function(e) {{
           if (e.target.tagName === 'BUTTON') return;
@@ -649,6 +652,7 @@ def generate_interactive_html(request: ExportRequest) -> str:
       parent.appendChild(childWrap);
 
       if (el.querySelector('button')) {{
+        el.querySelector('button').setAttribute('aria-label', 'Show or hide concepts under ' + node.label);
         el.querySelector('button').onclick = function(e) {{
           e.stopPropagation();
           var hidden = childWrap.style.display === 'none';
@@ -961,6 +965,17 @@ def generate_interactive_html(request: ExportRequest) -> str:
       paths += '<path d="M' + startX + ',' + startY + ' C' + cp1x + ',' + startY + ' ' + cp2x + ',' + endY + ' ' + endX + ',' + endY + '" stroke="' + color + '" stroke-width="1.5" fill="none" opacity="0.5"/>';
     }}
     svg.innerHTML = paths;
+  }}
+
+  // Rows are not buttons, so the keyboard needs a way to reach and press them.
+  function makeButton(el) {{
+    el.tabIndex = 0;
+    el.setAttribute('role', 'button');
+    el.addEventListener('keydown', function(e) {{
+      if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      el.click();
+    }});
   }}
 
   function escapeHtml(s) {{

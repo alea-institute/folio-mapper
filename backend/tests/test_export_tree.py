@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -274,6 +275,25 @@ def test_tree_html_section_contains_concept_nodes():
     html = generate_tree_html_section(branches)
     assert "Criminal Law" in html
     assert "RCriminalLaw" in html
+
+
+def test_the_keyboard_reaches_and_presses_each_concept():
+    parent = _make_concept()
+    child = _make_concept(
+        label="Fraud", iri_hash="RFraud",
+        hierarchy_path_entries=[
+            *parent.hierarchy_path_entries, HierarchyPathEntryDict(label="Fraud", iri_hash="RFraud"),
+        ],
+    )
+    html = generate_tree_html_section([{
+        "branch": "Area of Law", "branch_color": "#1A5276",
+        "concepts": [parent.model_dump(), child.model_dump()],
+    }])
+    leaf = re.search(r'<div class="tree-node tree-leaf"[^>]*data-iri="RFraud"', html)
+    assert leaf and 'role="button" tabindex="0"' in leaf.group()
+    assert ".addEventListener('keydown'" in html
+    # A row that holds others opens and closes unless a mouse pressed it.
+    assert "if (e.detail > 0) e.preventDefault();" in html
 
 
 def test_tree_html_section_embeds_metadata():

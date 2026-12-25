@@ -121,6 +121,15 @@ def test_svg_overlay_present():
     assert "int-svg-overlay" in html
 
 
+def test_the_keyboard_reaches_and_presses_each_row():
+    html = generate_interactive_html(_make_request())
+    # One helper serves the input items and the concepts.
+    assert html.count("makeButton(el);") == 2
+    assert "el.tabIndex = 0;" in html
+    assert "el.addEventListener('keydown'" in html
+    assert html.count("setAttribute('aria-label', 'Show or hide ") == 2
+
+
 def test_input_items_with_data_attributes():
     """Input data contains item_index for leaf nodes."""
     req = _make_request()
