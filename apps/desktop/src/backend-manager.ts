@@ -5,15 +5,25 @@ import * as path from "path";
 import log from "electron-log";
 
 const HEALTH_POLL_INTERVAL_MS = 500;
-const STARTUP_TIMEOUT_MS = 60_000; // 60s for first-run FOLIO ontology download
+const HEALTH_REQUEST_TIMEOUT_MS = 5000;
+const STARTUP_TIMEOUT_MS = 60_000;
 
 export class BackendManager {
   private process: ChildProcess | null = null;
   private port: number;
   private _localToken: string | null = null;
+  private failure: Error | null = null;
+  private ready = false;
+  private stopping = false;
+  private crashHandler: (error: Error) => void = () => {};
 
   constructor(port: number) {
     this.port = port;
+  }
+
+  /** Call `handler` when the backend ends by itself after it was ready. */
+  onCrash(handler: (error: Error) => void): void {
+    this.crashHandler = handler;
   }
 
   /** The local auth token emitted by the backend on startup. */
@@ -29,51 +39,78 @@ export class BackendManager {
     );
     const webDir = path.join(resourcesPath, "web");
 
-    // Generate auth token and pass to backend via env var
-    this._localToken = crypto.randomBytes(32).toString("base64url");
+    this.failure = null;
+    this.ready = false;
+    this.stopping = false;
+
+    // The page keeps the token it read first, so a restarted backend must accept the same one.
+    this._localToken ??= crypto.randomBytes(32).toString("base64url");
     log.info(`Starting backend: ${backendExe} --port ${this.port} --web-dir ${webDir}`);
 
     // If this app crashes, the backend must exit and free the port for the next launch.
     const args = ["--port", String(this.port), "--web-dir", webDir, "--exit-with-parent"];
-    this.process = spawn(backendExe, args, {
+    const child = spawn(backendExe, args, {
       stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env, FOLIO_MAPPER_LOCAL_TOKEN: this._localToken },
     });
 
-    this.process.stdout?.on("data", (data: Buffer) => {
+    this.process = child;
+
+    child.stdout.on("data", (data: Buffer) => {
       log.info(`[backend] ${data.toString().trimEnd()}`);
     });
 
-    this.process.stderr?.on("data", (data: Buffer) => {
+    child.stderr.on("data", (data: Buffer) => {
       log.warn(`[backend] ${data.toString().trimEnd()}`);
     });
 
-    this.process.on("exit", (code) => {
-      log.info(`Backend exited with code ${code}`);
+    const ended = (error: Error) => {
+      log.info(error.message);
+      if (this.process !== child) return;
       this.process = null;
+      this.failure = error;
+      if (this.ready && !this.stopping) this.crashHandler(error);
+    };
+    child.on("exit", (code, signal) => {
+      ended(new Error(`Backend exited with ${signal ? `signal ${signal}` : `code ${code}`}`));
+    });
+    // A failed spawn emits "error" and never "exit".
+    child.on("error", (err) => {
+      if (child.pid === undefined) ended(new Error(`Backend could not start: ${err.message}`));
+      else log.error("Backend error:", err);
     });
   }
 
-  waitForReady(): Promise<void> {
+  /** Resolve when the backend answers; reject as soon as it has ended, or after the timeout. */
+  waitForReady(timeoutMs = STARTUP_TIMEOUT_MS): Promise<void> {
     const url = `http://127.0.0.1:${this.port}/api/health`;
 
     return new Promise((resolve, reject) => {
       const startTime = Date.now();
 
       const poll = () => {
-        if (Date.now() - startTime > STARTUP_TIMEOUT_MS) {
-          reject(new Error(`Backend failed to start within ${STARTUP_TIMEOUT_MS / 1000}s`));
+        if (this.failure) {
+          reject(this.failure);
+          return;
+        }
+        const left = timeoutMs - (Date.now() - startTime);
+        if (left <= 0) {
+          reject(new Error(`Backend did not start within ${timeoutMs / 1000}s`));
           return;
         }
 
-        http
-          .get(url, (res) => {
-            if (res.statusCode === 200) {
+        const request = http
+          .get(url, { timeout: Math.min(left, HEALTH_REQUEST_TIMEOUT_MS) }, (res) => {
+            res.resume();
+            // Another program on the port can answer after the backend has given up.
+            if (res.statusCode === 200 && !this.failure) {
+              this.ready = true;
               resolve();
             } else {
               setTimeout(poll, HEALTH_POLL_INTERVAL_MS);
             }
           })
+          .on("timeout", () => request.destroy())
           .on("error", () => {
             setTimeout(poll, HEALTH_POLL_INTERVAL_MS);
           });
@@ -85,6 +122,7 @@ export class BackendManager {
 
   async stop(): Promise<void> {
     if (!this.process) return;
+    this.stopping = true;
 
     log.info("Stopping backend...");
 

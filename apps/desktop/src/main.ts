@@ -12,6 +12,7 @@ const isDev = process.argv.includes("--dev");
 let mainWindow: BrowserWindow | null = null;
 let backendManager: BackendManager | null = null;
 let llamafileManager: LlamafileManager | null = null;
+let isQuitting = false;
 
 async function createWindow(port: number): Promise<void> {
   mainWindow = new BrowserWindow({
@@ -162,6 +163,63 @@ async function confirmWithoutSessions(): Promise<boolean> {
   return response === 1;
 }
 
+/** Ask whether to start the backend again. Returns false to quit. */
+async function confirmBackendStart(
+  message: string,
+  detail: string,
+  retry: string,
+): Promise<boolean> {
+  const options: Electron.MessageBoxOptions = {
+    type: "error",
+    title: "FOLIO Mapper",
+    message,
+    detail: `${detail}\n\nLog file: ${log.transports.file.getFile().path}`,
+    buttons: [retry, "Quit"],
+    defaultId: 0,
+    cancelId: 1,
+  };
+  const { response } = mainWindow
+    ? await dialog.showMessageBox(mainWindow, options)
+    : await dialog.showMessageBox(options);
+  return response === 0;
+}
+
+/** Start the backend, and offer another try each time it fails. Returns false to quit. */
+async function runBackend(backend: BackendManager): Promise<boolean> {
+  for (;;) {
+    try {
+      backend.start(process.resourcesPath);
+      await backend.waitForReady();
+      log.info("Backend is ready");
+      return true;
+    } catch (err) {
+      if (isQuitting) return false;
+      log.error("Backend failed to start:", err);
+      await backend.stop();
+    }
+    const again = await confirmBackendStart(
+      "FOLIO Mapper could not start",
+      "Its background service stopped or did not answer. Try again. " +
+        "If the problem stays, restart your computer or reinstall FOLIO Mapper.",
+      "Try Again",
+    );
+    if (!again || isQuitting) return false;
+  }
+}
+
+async function recoverFromCrash(backend: BackendManager, err: Error): Promise<void> {
+  if (isQuitting) return;
+  log.error("Backend stopped while the app was open:", err);
+  const restart = await confirmBackendStart(
+    "FOLIO Mapper's background service stopped",
+    "Your work is still on screen. Restart the service to go on, " +
+      "and repeat the last step if it did not finish.",
+    "Restart Service",
+  );
+  if (isQuitting) return;
+  if (!restart || !(await runBackend(backend))) app.quit();
+}
+
 async function startApp(): Promise<void> {
   let port = 8000;
 
@@ -176,12 +234,15 @@ async function startApp(): Promise<void> {
     }
     port = chosen.port;
 
-    backendManager = new BackendManager(port);
-    backendManager.start(process.resourcesPath);
-
-    log.info(`Waiting for backend on port ${port}...`);
-    await backendManager.waitForReady();
-    log.info("Backend is ready");
+    const backend = new BackendManager(port);
+    backendManager = backend;
+    backend.onCrash((err) => {
+      recoverFromCrash(backend, err).catch((error) => log.error("Recovery failed:", error));
+    });
+    if (!(await runBackend(backend))) {
+      app.quit();
+      return;
+    }
   }
 
   // Register IPC handlers before window creation
@@ -221,7 +282,6 @@ app.on("window-all-closed", () => {
   app.quit();
 });
 
-let isQuitting = false;
 app.on("before-quit", (e) => {
   if (isQuitting) return;
   e.preventDefault();
