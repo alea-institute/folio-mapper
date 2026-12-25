@@ -44,6 +44,27 @@ it.each([
   expect(fs.readdirSync(path.dirname(dest))).toEqual([]);
 });
 
+it.each([
+  ["size", "content-length: 5\r\n\r\nhe"],
+  ["chunks", "transfer-encoding: chunked\r\n\r\n2\r\nhe\r\n"],
+  ["neither", "\r\nhe"],
+])("fails when the connection ends early, with %s announced", async (_what, rest) => {
+  respond = (_req, res) => res.socket!.end(`HTTP/1.1 200 OK\r\nconnection: close\r\n${rest}`);
+  await expect(download(url, dest, { signal, expectedSize: 5 })).rejects.toThrow();
+  expect(fs.readdirSync(path.dirname(dest))).toEqual([]);
+});
+
+it("accepts a whole file that arrives in chunks", async () => {
+  respond = (_req, res) => {
+    res.write("he");
+    res.end("llo");
+  };
+  const seen: unknown[] = [];
+  await download(url, dest, { signal, expectedSize: 6, onProgress: (p) => seen.push(p) });
+  expect(fs.readFileSync(dest, "utf-8")).toBe("hello");
+  expect(seen.at(-1)).toEqual({ bytesDownloaded: 5, bytesTotal: 6 });
+});
+
 it("stops after ten redirects", async () => {
   let hits = 0;
   respond = (_req, res) => {

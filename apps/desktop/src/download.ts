@@ -14,7 +14,7 @@ export interface DownloadProgress {
 export interface DownloadOptions {
   /** Aborts the download. */
   signal: AbortSignal;
-  /** Used for the progress when the server does not announce a size. */
+  /** Used for the progress when the server sends chunks without a total size. */
   expectedSize?: number;
   onProgress?: (progress: DownloadProgress) => void;
   /** How long the server may send nothing before the download fails. */
@@ -57,6 +57,13 @@ export async function download(
   if (res.statusCode !== 200) {
     res.resume();
     throw new Error(`HTTP ${res.statusCode} downloading ${target.host}${target.pathname}`);
+  }
+  // Without a size or chunks, a cut-off file ends exactly like a whole one.
+  if (!res.headers["content-length"] && !res.headers["transfer-encoding"]) {
+    res.destroy();
+    throw new Error(
+      `${target.host} did not announce the size of the file, so a partial file would look complete.`,
+    );
   }
 
   const bytesTotal = Number(res.headers["content-length"]) || expectedSize;
