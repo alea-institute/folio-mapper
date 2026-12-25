@@ -469,7 +469,7 @@ def _see_also_within_branch(
         if h not in raw_seeds:
             raw_seeds[h] = owl_class
 
-    for word in sorted(content, key=len, reverse=True):
+    for word in sorted(content, key=lambda w: (-len(w), w)):
         if len(word) >= 3:
             for owl_class, _ in folio.search_by_label(word, include_alt_labels=True, limit=15):
                 h = _extract_iri_hash(owl_class.iri)
@@ -639,7 +639,7 @@ def _generate_search_terms(term: str) -> list[str]:
     if nlp_available():
         content = _content_words(term)
         similar_map: dict[str, list[str]] = {}
-        for w in content:
+        for w in sorted(content):
             sims = similar_words(w, top_n=3, threshold=0.5)
             if sims:
                 sim_words = [sw for sw, _ in sims if sw not in SEARCH_STOPWORDS]
@@ -649,7 +649,7 @@ def _generate_search_terms(term: str) -> list[str]:
 
         # Cross-combine: spaCy-derived word + other word's LEGAL_TERM_EXPANSIONS
         for orig_word, sim_words_list in similar_map.items():
-            for other_word in content:
+            for other_word in sorted(content):
                 if other_word == orig_word:
                     continue
                 suffixes = LEGAL_TERM_EXPANSIONS.get(other_word)
@@ -955,6 +955,8 @@ def search_candidates(
     folio = get_folio()
     term = _searchable_term(folio, term)
 
+    # Loops over sets are sorted below. Python orders a set differently after each
+    # start, and the order decides which of several equal scores a branch keeps.
     content_words = _content_words(term)
     if not content_words:
         # All words are stopwords; fall back to using all words
@@ -981,7 +983,7 @@ def search_candidates(
 
     # Stem prefix search: discover morphological variants by truncating content
     # words to their likely stem.  e.g., "defense" → prefix "defen" finds "Defendant"
-    for cw in content_words:
+    for cw in sorted(content_words):
         if len(cw) >= 6:
             stem = cw[: len(cw) - 2]
             for owl_class in folio.search_by_prefix(stem)[:50]:
@@ -1006,7 +1008,7 @@ def search_candidates(
     # (90% of "claim" concepts are in Objectives). Search them as standalone
     # terms and ADD results from the signaled branch to the raw pool.
     # This does NOT affect results from other branches found in Phase 1.
-    for w in content_words:
+    for w in sorted(content_words):
         suffixes = LEGAL_TERM_EXPANSIONS.get(w)
         if not suffixes:
             continue
@@ -1043,7 +1045,7 @@ def search_candidates(
     # queries (e.g. "litigation practice") so that exact-match labels aren't
     # crowded out by partial-overlap scores against the original query.
     expansion_queries: list[tuple[set[str], str]] = []
-    for w in content_words:
+    for w in sorted(content_words):
         suffixes = LEGAL_TERM_EXPANSIONS.get(w)
         if suffixes:
             for suffix in suffixes:
@@ -1053,10 +1055,10 @@ def search_candidates(
     # Also re-score against spaCy cross-expansion terms (e.g. "surgery malpractice")
     from app.services.nlp import is_available as nlp_available, similar_words
     if nlp_available():
-        for w in content_words:
+        for w in sorted(content_words):
             sims = similar_words(w, top_n=3, threshold=0.5)
             sim_words = [sw for sw, _ in sims if sw not in SEARCH_STOPWORDS]
-            for other_w in content_words:
+            for other_w in sorted(content_words):
                 if other_w == w:
                     continue
                 suffixes = LEGAL_TERM_EXPANSIONS.get(other_w)
@@ -1150,7 +1152,7 @@ def search_candidates(
                     break
                 parent_label = parent_class.label or ""
                 parent_words = _content_words(parent_label)
-                for pw in parent_words:
+                for pw in sorted(parent_words):
                     if len(pw) < 4 or pw in searched_words:
                         continue
                     searched_words.add(pw)
@@ -1177,7 +1179,7 @@ def search_candidates(
     mandatory_set = set(mandatory_branches) if mandatory_branches else set()
     if mandatory_set:
         scored_hashes = {h for h, _, _ in scored}
-        for branch_name in mandatory_set:
+        for branch_name in sorted(mandatory_set):
             branch_hashes = _resolve_branch_children(folio, branch_name)
             if branch_hashes is None:
                 continue
@@ -1230,7 +1232,7 @@ def search_candidates(
                                     scored.append((h, owl_class, score))
                                     existing_in_branch.add(h)
                                     scored_hashes.add(h)
-            for cw in content_words:
+            for cw in sorted(content_words):
                 if len(cw) >= 6:
                     stem = cw[: len(cw) - 2].capitalize()
                     for owl_class in folio.search_by_prefix(stem)[:50]:
