@@ -120,6 +120,13 @@ function ModelCard({
         </div>
       </div>
 
+      {model.downloadState === 'error' && (
+        <p role="alert" className="mt-2 text-xs text-red-700">
+          The download did not finish. Check your connection and free disk space, then download it
+          again.
+        </p>
+      )}
+
       {isDownloading && (
         <div className="mt-2">
           <div className="h-1.5 overflow-hidden rounded-full bg-blue-100">

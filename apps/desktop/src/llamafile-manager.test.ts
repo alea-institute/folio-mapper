@@ -141,3 +141,82 @@ it("reports the failure when no runtime is installed", async () => {
     error: expect.stringContaining("HTTP 403"),
   });
 });
+
+describe("a model download", () => {
+  const card = () => manager.listModels().find((m) => m.id === MODEL.id)!;
+  const partial = () => path.join(base, "models", `${MODEL.filename}.tmp`);
+  const sendWhole: http.RequestListener = (_req, res) => {
+    res.writeHead(200, { "content-length": "100000001" });
+    res.end(Buffer.alloc(100_000_001));
+  };
+  /** Announce a full file, send its first bytes, and call `then` with the response. */
+  const sendStart =
+    (then: (res: http.ServerResponse) => void = () => {}): http.RequestListener =>
+    (_req, res) => {
+      res.writeHead(200, { "content-length": "100000001" });
+      res.write(Buffer.alloc(1000), () => then(res));
+    };
+
+  it("fails when the connection drops, and then works again", async () => {
+    respond = sendStart((res) => setTimeout(() => res.destroy(), 100));
+    await expect(manager.downloadModel(MODEL.id)).rejects.toThrow("connection dropped");
+    expect(card()).toMatchObject({ downloaded: false, downloadState: "error" });
+    expect(fs.existsSync(partial())).toBe(false);
+
+    respond = sendWhole;
+    await manager.downloadModel(MODEL.id);
+    expect(card()).toMatchObject({ downloaded: true, downloadState: "complete" });
+  });
+
+  it("works again after the server refused it", async () => {
+    respond = (_req, res) => res.writeHead(503).end();
+    await expect(manager.downloadModel(MODEL.id)).rejects.toThrow("HTTP 503");
+    respond = sendWhole;
+    await manager.downloadModel(MODEL.id);
+    expect(card().downloaded).toBe(true);
+  });
+
+  it("follows a relative redirect", async () => {
+    respond = (req, res) => {
+      if (req.url === "/moved") sendWhole(req, res);
+      else res.writeHead(302, { location: "/moved" }).end();
+    };
+    await manager.downloadModel(MODEL.id);
+    expect(card().downloaded).toBe(true);
+  });
+
+  it("ends when the user deletes the model", async () => {
+    respond = sendStart();
+    const download = manager.downloadModel(MODEL.id);
+    const ended = expect(download).rejects.toThrow();
+    await vi.waitFor(() => expect(card().downloadProgress).toBeDefined());
+    manager.deleteModel(MODEL.id);
+    await ended;
+    expect(card().downloadState).toBe("idle");
+    expect(fs.existsSync(partial())).toBe(false);
+  });
+
+  it("has one writer when the setup already downloads the same model", async () => {
+    installRuntime("0.9.0");
+    respond = (req, res) => {
+      if (req.url === RELEASE_PATH) res.writeHead(403).end();
+      else sendStart()(req, res);
+    };
+    const setup = manager.setup();
+    await vi.waitFor(() => expect(manager.getStatus().progress).toBeDefined());
+    expect(card().downloadState).toBe("downloading");
+    await expect(manager.downloadModel(MODEL.id)).rejects.toThrow("Already downloading");
+    await manager.stop();
+    await setup;
+  });
+
+  it("lets the setup report a dropped connection", async () => {
+    installRuntime("0.9.0");
+    respond = (req, res) => {
+      if (req.url === RELEASE_PATH) res.writeHead(403).end();
+      else sendStart((response) => setTimeout(() => response.destroy(), 100))(req, res);
+    };
+    await manager.setup();
+    expect(manager.getStatus().state).toBe("error");
+  });
+});
