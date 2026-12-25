@@ -191,7 +191,7 @@ def _count_branches(folio: object) -> int:
         return 0
 
 
-def _download_folio(branch: str) -> FOLIO:
+def download_folio(branch: str) -> FOLIO:
     """Download the ontology and save it, so that the next start loads it too."""
     from folio import FOLIO
 
@@ -217,7 +217,7 @@ def _apply_update() -> None:
     branch = _branch()
 
     try:
-        new_folio = _download_folio(branch)
+        new_folio = download_folio(branch)
         _concept_count = len(new_folio.classes)
         _label_count = sum(1 + len(c.alternative_labels or []) for c in new_folio.classes)
         _branch_count = _count_branches(new_folio)

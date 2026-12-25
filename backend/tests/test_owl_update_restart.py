@@ -111,3 +111,26 @@ def test_no_second_download_without_a_new_commit(github, monkeypatch):
     _restart()
     svc._check_once()
     assert svc.get_update_status().update_status == "current"
+
+
+def test_a_cut_off_cache_file_is_downloaded_again(github, tmp_path):
+    """A start that ends while it writes the file leaves part of it."""
+    assert _labels() == ["Old"]
+    (cache_file,) = (tmp_path / "cache").rglob("*.owl")
+    cache_file.write_text(cache_file.read_text()[:200])
+    _restart()
+    assert _labels() == ["Old"]
+    assert cache_file.read_text() == github["owl"]
+
+
+def test_a_failed_first_download_is_tried_once(github, monkeypatch):
+    attempts = []
+
+    def offline(**_):
+        attempts.append(1)
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(FOLIO, "load_owl_github", staticmethod(offline))
+    with pytest.raises(RuntimeError, match="offline"):
+        folio_service.get_folio()
+    assert len(attempts) == 1
