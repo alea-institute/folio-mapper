@@ -398,6 +398,15 @@ def generate_interactive_html(request: ExportRequest) -> str:
     pointer-events: none;
     z-index: 5;
   }}
+  /* Narrow screens stack the panes; the lines between them have no place there. */
+  @media (max-width: 900px) {{
+    #interactive-section {{ flex-direction: column; height: auto; }}
+    .int-left {{ width: auto; max-height: 40vh; border-right: none; border-bottom: 1px solid #e5e7eb; }}
+    .int-gutter, .int-svg-overlay {{ display: none; }}
+    .int-middle {{ border-left: none; }}
+    .int-right {{ width: auto; border-left: none; border-top: 1px solid #e5e7eb; }}
+    .int-right-top, .int-right-bottom {{ flex: none !important; }}
+  }}
 </style>
 
 <script id="interactive-input-data" type="application/json">{input_json}</script>

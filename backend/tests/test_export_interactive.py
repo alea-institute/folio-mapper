@@ -223,3 +223,13 @@ def test_html_follows_the_confidence_option(chosen):
     )
     # The report holds the interactive view, the tree, and the table.
     assert ("87.3" in generate_html(request).decode("utf-8")) is chosen
+
+
+def test_the_report_stacks_its_panes_on_a_phone():
+    """Without a viewport line, phones lay the page out 980 pixels wide."""
+    text = generate_html(_make_request(options=_make_options(include_tree_section=True))).decode("utf-8")
+    assert "<meta name='viewport' content='width=device-width, initial-scale=1'>" in text
+    narrow = text.split("@media (max-width: 900px) {")[1:]
+    assert len(narrow) == 2
+    assert "#interactive-section { flex-direction: column;" in narrow[0]
+    assert ".tree-container { flex-direction: column;" in narrow[1]

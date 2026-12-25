@@ -454,6 +454,7 @@ def generate_html(request: ExportRequest) -> bytes:
     parts = [
         "<!DOCTYPE html>",
         "<html><head><meta charset='utf-8'>",
+        "<meta name='viewport' content='width=device-width, initial-scale=1'>",
         "<title>FOLIO Mapping Report</title>",
         "<style>",
         "  body { font-family: -apple-system, sans-serif; margin: 0 auto; padding: 20px; }",

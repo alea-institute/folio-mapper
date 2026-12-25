@@ -213,6 +213,11 @@ details:not([open]) > summary .tree-toggle { display: inline-block; transform: r
 .detail-pill { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 500; margin: 1px 2px; }
 .detail-title { font-size: 15px; font-weight: 600; color: #111827; margin-bottom: 4px; }
 .detail-breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; }
+@media (max-width: 900px) {
+  .tree-container { flex-direction: column; height: auto; }
+  .tree-panel { flex: none; max-height: 60vh; }
+  .detail-panel { width: auto; }
+}
 .detail-breadcrumb span { background: #eff6ff; color: #2563eb; padding: 2px 6px; border-radius: 4px; }
 .detail-breadcrumb .sep { background: none; color: #93c5fd; }
 </style>""")
