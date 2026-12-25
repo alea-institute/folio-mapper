@@ -108,4 +108,16 @@ describe('input-store', () => {
     useInputStore.getState().setLoading(true);
     expect(useInputStore.getState().error).toBeNull();
   });
+
+  it('includeHeaderRow makes the column names the first item', () => {
+    useInputStore.getState().setParseResult({ ...mockFlatResult, headers: ['Agency Law', 'Code'] });
+    useInputStore.getState().includeHeaderRow();
+    const { parseResult } = useInputStore.getState();
+    expect(parseResult?.items.map((i) => [i.index, i.text])).toEqual([
+      [0, 'Agency Law'],
+      [1, 'Contract Law'],
+      [2, 'Tort Law'],
+    ]);
+    expect(parseResult).toMatchObject({ total_items: 3, headers: null });
+  });
 });
