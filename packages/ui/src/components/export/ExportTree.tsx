@@ -286,7 +286,7 @@ function ExportTreeNode({
         <span className={`text-xs ${isMapped ? 'text-gray-500' : 'text-gray-300'}`}>{'\u25CF'}</span>
         <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left">
           <span className={`truncate ${isMapped ? 'font-medium' : ''}`}>{node.label}</span>
-          {node.concept!.score > 0 && <ConfidenceBadge score={node.concept!.score} />}
+          {node.concept!.score !== 0 && <ConfidenceBadge score={node.concept!.score} />}
         </button>
       </div>
     );
@@ -318,7 +318,7 @@ function ExportTreeNode({
           </button>
           <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left">
             <span className={`truncate ${isMapped ? 'font-medium' : ''}`}>{node.label}</span>
-            {node.concept!.score > 0 && <ConfidenceBadge score={node.concept!.score} />}
+            {node.concept!.score !== 0 && <ConfidenceBadge score={node.concept!.score} />}
           </button>
         </div>
         {!isCollapsed && (

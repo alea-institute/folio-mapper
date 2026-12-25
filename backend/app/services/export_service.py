@@ -19,7 +19,7 @@ from app.services.branch_config import get_branch_color
 from app.services.branch_sort import sort_branches
 from app.services.export_interactive_html import generate_interactive_html
 from app.services.export_scope import ONTOLOGY_ROW_STATUS, collect_ancestor_metadata
-from app.services.export_tree_html import generate_tree_html_section
+from app.services.export_tree_html import BY_HAND, generate_tree_html_section
 from app.services.folio_service import get_folio
 
 
@@ -143,7 +143,7 @@ def _flatten_rows(
                     concept.branch,
                 ]
                 if options.include_confidence:
-                    line.append(str(round(concept.score, 1)))
+                    line.append(BY_HAND if concept.score is None else str(round(concept.score, 1)))
                 if options.include_notes:
                     line.append(row.note or "")
                 for lang in options.languages:
@@ -214,6 +214,7 @@ def generate_json(request: ExportRequest) -> bytes:
             "iri_hash": c.iri_hash,
             "branch": c.branch,
             "score": c.score,
+            "chosen_by_hand": c.score is None,
             "definition": c.definition,
             "translations": c.translations,
             "alternative_labels": c.alternative_labels,
@@ -412,7 +413,7 @@ def _build_branches_data(request: ExportRequest) -> list[dict]:
             d = concept.model_dump()
             h = concept.iri_hash
             existing = branch_seen.setdefault(concept.branch, {}).get(h)
-            if existing is None or d.get("score", 0) > existing.get("score", 0):
+            if existing is None or (d["score"] or 0) > (existing["score"] or 0):
                 branch_seen.setdefault(concept.branch, {})[h] = d
 
     if not request.options.include_confidence:

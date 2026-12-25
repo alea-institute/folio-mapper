@@ -261,6 +261,16 @@ def test_html_follows_the_confidence_option(chosen):
     assert ("87.3" in generate_html(request).decode("utf-8")) is chosen
 
 
+def test_each_item_keeps_its_own_score_for_a_shared_concept():
+    html = generate_interactive_html(_make_request(rows=[
+        _make_row(),
+        _make_row(item_index=1, selected_concepts=[_make_concept(score=None)]),
+    ]))
+    data = html.split('id="interactive-mapping-data" type="application/json">')[1].split("</script>")[0]
+    scores = {item: (c[0]["score"], c[0]["by_hand"]) for item, c in json.loads(data).items()}
+    assert scores == {"0": (85.0, False), "1": (None, True)}
+
+
 def test_the_report_stacks_its_panes_on_a_phone():
     """Without a viewport line, phones lay the page out 980 pixels wide."""
     text = generate_html(_make_request(options=_make_options(include_tree_section=True))).decode("utf-8")

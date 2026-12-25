@@ -39,6 +39,7 @@ def _build_mapping_data(request: ExportRequest) -> dict[str, list[dict]]:
                 "label": concept.label,
                 "branch": concept.branch,
                 "score": concept.score if request.options.include_confidence else None,
+                "by_hand": concept.score is None and request.options.include_confidence,
                 "branch_color": get_branch_color(concept.branch),
                 "definition": concept.definition or "",
                 "alternative_labels": concept.alternative_labels,
@@ -101,7 +102,6 @@ def generate_interactive_html(request: ExportRequest) -> str:
                     "iri_hash": concept.iri_hash,
                     "branch": concept.branch,
                     "branch_color": get_branch_color(concept.branch),
-                    "score": concept.score if request.options.include_confidence else None,
                     "definition": concept.definition or "",
                     "alternative_labels": concept.alternative_labels,
                     "examples": concept.examples,
@@ -541,6 +541,12 @@ def generate_interactive_html(request: ExportRequest) -> str:
     }}
   }}
 
+  /** Empty when the export leaves confidence out. */
+  function scoreText(concept) {{
+    if (concept.by_hand) return 'By hand';
+    return concept.score === null ? '' : Math.round(concept.score) + '%';
+  }}
+
   function buildTree(concepts) {{
     var roots = [];
     for (var i = 0; i < concepts.length; i++) {{
@@ -608,10 +614,10 @@ def generate_interactive_html(request: ExportRequest) -> str:
       lbl.style.whiteSpace = 'nowrap';
       el.appendChild(lbl);
 
-      if (node.concept.score !== null) {{
+      if (scoreText(node.concept)) {{
         var score = document.createElement('span');
         score.className = 'int-concept-score';
-        score.textContent = Math.round(node.concept.score) + '%';
+        score.textContent = scoreText(node.concept);
         score.style.flexShrink = '0';
         el.appendChild(score);
       }}
@@ -761,9 +767,13 @@ def generate_interactive_html(request: ExportRequest) -> str:
       + '<div class="int-detail-value" style="display:flex;align-items:center;gap:6px">'
       + '<span class="int-branch-dot" style="background:' + (c.branch_color || '#6b7280') + '"></span>'
       + escapeHtml(c.branch) + '</div></div>';
-    if (c.score !== null) {{
+    // Another item can hold the same concept with another score.
+    var own = (mappingData[String(selectedItemIndex)] || []).filter(function(m) {{
+      return m.iri_hash === selectedConceptIri;
+    }})[0];
+    if (own && scoreText(own)) {{
       html += '<div class="int-detail-field"><div class="int-detail-label">Confidence</div>'
-        + '<div class="int-detail-value">' + Math.round(c.score) + '%</div></div>';
+        + '<div class="int-detail-value">' + scoreText(own) + '</div></div>';
     }}
 
     container.innerHTML = html;

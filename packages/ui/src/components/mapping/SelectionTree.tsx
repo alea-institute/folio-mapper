@@ -210,7 +210,7 @@ function SelectionNodeComponent({
         <span className="text-xs text-gray-400">{'\u25CF'}</span>
         <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left">
           <span className="truncate font-medium">{node.label}</span>
-          <ConfidenceBadge score={node.candidate!.score} />
+          <ConfidenceBadge score={node.candidate!.chosen_by_hand ? null : node.candidate!.score} />
         </button>
       </div>
     );
@@ -238,7 +238,7 @@ function SelectionNodeComponent({
           </button>
           <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left">
             <span className="truncate font-medium">{node.label}</span>
-            <ConfidenceBadge score={node.candidate!.score} />
+            <ConfidenceBadge score={node.candidate!.chosen_by_hand ? null : node.candidate!.score} />
           </button>
         </div>
         {!isCollapsed && (

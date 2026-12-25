@@ -20,7 +20,8 @@ class ExportConcept(BaseModel):
     iri: str
     iri_hash: str
     branch: str
-    score: float
+    # None: the user chose the concept by hand, and nothing scored it.
+    score: float | None
     definition: str | None = None
     translations: dict[str, str] = {}
     alternative_labels: list[str] = []

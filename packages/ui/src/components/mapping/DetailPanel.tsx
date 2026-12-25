@@ -173,7 +173,7 @@ export function DetailPanel({ selectedCandidate, onSelectForDetail }: DetailPane
         <div>
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-semibold text-gray-900">{display.label}</h3>
-            {display.score >= 0 && <ConfidenceBadge score={display.score} />}
+            {display.score >= 0 && <ConfidenceBadge score={display.chosen_by_hand ? null : display.score} />}
           </div>
           <div className="mt-1 flex items-center gap-2">
             {display.branch && (

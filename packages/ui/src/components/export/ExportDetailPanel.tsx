@@ -53,7 +53,7 @@ export function ExportDetailPanel({ concept }: ExportDetailPanelProps) {
         <div>
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-semibold text-gray-900">{concept.label}</h3>
-            {concept.score > 0 && <ConfidenceBadge score={concept.score} />}
+            {concept.score !== 0 && <ConfidenceBadge score={concept.score} />}
           </div>
           {concept.branch && (
             <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">

@@ -37,6 +37,7 @@ it('returns a selected parent of a candidate as a concept of its own', () => {
       synonyms: [],
       hierarchy_path: path.slice(0, 2),
       score: 0,
+      chosen_by_hand: true,
     },
   ]);
 });
