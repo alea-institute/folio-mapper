@@ -1068,7 +1068,9 @@ def search_candidates(
     logger.debug("search_candidates(%r): %d raw candidates from search", term, len(raw))
 
     # Phase 2: Re-score all candidates using word-overlap scoring
-    min_score = threshold * 100
+    # A score of 0 means that a fuzzy search found it by its letters alone, as in
+    # "Strafrecht" and "Juvenile Law". Scores have one decimal, so this leaves only 0 out.
+    min_score = max(threshold * 100, 0.1)
     scored: list[tuple[str, object, float]] = []
 
     for iri_hash, owl_class in raw.items():
