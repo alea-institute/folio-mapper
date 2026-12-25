@@ -116,10 +116,14 @@ function adoptSession(srcTabId: string): void {
  *
  * Returns the validated `SessionFile` on success, or `null` if `validateSession`
  * rejects. Caller is responsible for surfacing an error to the user on null.
+ *
+ * `onAccepted` runs after validation and before the stores change. Callers stop
+ * work on the current session there, so a rejected file leaves it running.
  */
-export function loadSessionFromObject(data: unknown): SessionFile | null {
+export function loadSessionFromObject(data: unknown, onAccepted?: () => void): SessionFile | null {
   const session = validateSession(data);
   if (!session) return null;
+  onAccepted?.();
 
   const inputStore = useInputStore.getState();
   if (session.text_input) inputStore.setTextInput(session.text_input);
@@ -339,11 +343,11 @@ export function useSession() {
     downloadSession();
   }, [downloadSession]);
 
-  const handleLoadSessionFile = useCallback(async (file: File) => {
+  const handleLoadSessionFile = useCallback(async (file: File, onAccepted?: () => void) => {
     try {
       const text = await file.text();
       const data = JSON.parse(text);
-      const session = loadSessionFromObject(data);
+      const session = loadSessionFromObject(data, onAccepted);
       if (!session) {
         throw new Error('Invalid session file format');
       }

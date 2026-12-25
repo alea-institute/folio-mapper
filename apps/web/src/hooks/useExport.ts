@@ -1,40 +1,9 @@
 import { useState, useCallback } from 'react';
-import type { ExportConcept, ExportOptions, ExportPreviewRow, ExportRow, ExportTreeData, InputHierarchyNode } from '@folio-mapper/core';
-import type { HierarchyNode, ParseItem } from '@folio-mapper/core';
+import type { ExportConcept, ExportOptions, ExportPreviewRow, ExportRow, ExportTreeData } from '@folio-mapper/core';
 import { EXPORT_FORMATS, fetchExport, fetchExportPreview, fetchExportTreeData } from '@folio-mapper/core';
 import { useInputStore } from '../store/input-store';
 import { useMappingStore } from '../store/mapping-store';
-
-function buildInputHierarchy(): InputHierarchyNode[] | null {
-  const input = useInputStore.getState();
-  if (!input.parseResult) return null;
-  const { hierarchy, items } = input.parseResult;
-
-  if (hierarchy) {
-    // Convert HierarchyNode[] to InputHierarchyNode[], matching item_index via label
-    const itemMap = new Map<string, number>();
-    for (const item of items) {
-      itemMap.set(item.text, item.index);
-    }
-    function convert(node: HierarchyNode): InputHierarchyNode {
-      return {
-        label: node.label,
-        depth: node.depth,
-        item_index: itemMap.get(node.label) ?? null,
-        children: node.children.map(convert),
-      };
-    }
-    return hierarchy.map(convert);
-  }
-
-  // Flat input: build flat list of nodes
-  return items.map((item: ParseItem) => ({
-    label: item.text,
-    depth: 0,
-    item_index: item.index,
-    children: [],
-  }));
-}
+import { buildInputHierarchy } from '../lib/input-hierarchy';
 
 function buildExportRows(): ExportRow[] {
   const mapping = useMappingStore.getState();
@@ -42,7 +11,24 @@ function buildExportRows(): ExportRow[] {
   if (!mapping.mappingResponse) return [];
 
   const rows: ExportRow[] = [];
-  for (const item of mapping.mappingResponse.items) {
+  const { items } = mapping.mappingResponse;
+  const parseItems = input.parseResult?.items ?? [];
+  for (let index = 0; index < Math.max(items.length, parseItems.length); index++) {
+    const item = items[index];
+    if (!item) {
+      // No results yet. The row still belongs in the export, without a mapping.
+      if (parseItems[index]) {
+        rows.push({
+          item_index: index,
+          source_text: parseItems[index].text,
+          ancestry: parseItems[index].ancestry || [],
+          selected_concepts: [],
+          note: mapping.notes[index] || null,
+          status: mapping.nodeStatuses[index] || 'pending',
+        });
+      }
+      continue;
+    }
     const selectedHashes = mapping.selections[item.item_index] || [];
     const parseItem = input.parseResult?.items[item.item_index];
 
@@ -84,7 +70,7 @@ export function useExport() {
     try {
       const rows = buildExportRows();
       const input = useInputStore.getState();
-      const inputHierarchy = buildInputHierarchy();
+      const inputHierarchy = buildInputHierarchy(input.parseResult);
       const blob = await fetchExport({
         rows,
         options,
@@ -110,7 +96,7 @@ export function useExport() {
   const handlePreview = useCallback(async (options: ExportOptions): Promise<ExportPreviewRow[]> => {
     const rows = buildExportRows();
     const input = useInputStore.getState();
-    const inputHierarchy = buildInputHierarchy();
+    const inputHierarchy = buildInputHierarchy(input.parseResult);
     return fetchExportPreview({
       rows,
       options,
@@ -123,7 +109,7 @@ export function useExport() {
   const handleFetchTreeData = useCallback(async (options: ExportOptions): Promise<ExportTreeData> => {
     const rows = buildExportRows();
     const input = useInputStore.getState();
-    const inputHierarchy = buildInputHierarchy();
+    const inputHierarchy = buildInputHierarchy(input.parseResult);
     return fetchExportTreeData({
       rows,
       options,

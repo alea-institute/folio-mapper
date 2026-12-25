@@ -67,6 +67,8 @@ class PipelineItemMetadata(BaseModel):
     stage3_boosted: int = 0
     stage3_penalized: int = 0
     stage3_rejected: int = 0
+    # The LLM provider did not answer, so this item kept its local scores.
+    judge_unavailable: bool = False
 
 
 # --- Request / Response ---

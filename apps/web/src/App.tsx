@@ -5,7 +5,7 @@ import {
   removeEncryptedKey, clearVault, clearDeviceKey,
   triggerOWLUpdateCheck, forceOWLUpdate,
 } from '@folio-mapper/core';
-import type { SuggestionEntry, ReviewEntry, InputHierarchyNode, HierarchyNode, LLMProviderType } from '@folio-mapper/core';
+import type { SuggestionEntry, ReviewEntry, LLMProviderType } from '@folio-mapper/core';
 import {
   AppShell,
   InputScreen,
@@ -38,6 +38,7 @@ import {
   detectStalePreset,
 } from './exemplar/demos';
 import { loadSessionFromObject } from './hooks/useSession';
+import { buildInputHierarchy } from './lib/input-hierarchy';
 import { resolveLlmConfig } from './lib/llm-config';
 import { useSaveStatus } from './store/session-storage';
 import { readRegistry, deleteFromRegistry, renameSession } from './store/session-registry';
@@ -99,7 +100,7 @@ export function App() {
   const dismissStalePresetWarning = useDemoStore((s) => s.dismissStalePresetWarning);
   const { upload } = useFileUpload();
   const { itemCount, isTabular } = useTextDetection(textInput);
-  const { loadCandidates, loadPipelineCandidates, loadMandatoryFallback, searchCandidates, cancelBatchLoading } = useMapping();
+  const { loadCandidates, loadPipelineCandidates, loadMissingItems, loadMandatoryFallback, searchCandidates, cancelBatchLoading } = useMapping();
 
   // Fetch desktop auth token + hydrate known models on startup
   useEffect(() => {
@@ -312,31 +313,7 @@ export function App() {
   const [showMappingsView, setShowMappingsView] = useState(false);
 
   // Build input hierarchy for MappingsView
-  const inputHierarchy: InputHierarchyNode[] | null = (() => {
-    if (!parseResult) return null;
-    const { hierarchy, items } = parseResult;
-    if (hierarchy) {
-      const itemMap = new Map<string, number>();
-      for (const item of items) {
-        itemMap.set(item.text, item.index);
-      }
-      function convert(node: HierarchyNode): InputHierarchyNode {
-        return {
-          label: node.label,
-          depth: node.depth,
-          item_index: itemMap.get(node.label) ?? null,
-          children: node.children.map(convert),
-        };
-      }
-      return hierarchy.map(convert);
-    }
-    return items.map((item) => ({
-      label: item.text,
-      depth: 0,
-      item_index: item.index,
-      children: [],
-    }));
-  })();
+  const inputHierarchy = buildInputHierarchy(parseResult);
 
   const handleSuggestToFolio = useCallback(() => {
     const { mappingResponse, currentItemIndex, notes } = mappingState;
@@ -522,7 +499,8 @@ export function App() {
       if (payload) {
         setLoadingExemplarId(id);
         try {
-          const session = loadSessionFromObject(payload);
+          // Results still on their way belong to the session being replaced.
+          const session = loadSessionFromObject(payload, cancelBatchLoading);
           if (!session) {
             setError('Demo payload failed validation. Falling back to lean exemplar.');
           } else {
@@ -570,11 +548,16 @@ export function App() {
       return;
     }
 
-    setScreen('mapping');
+    await startSearch();
+  };
 
-    const mandatoryBranches = Object.entries(mappingState.inputBranchStates)
-      .filter(([, state]) => state === 'mandatory')
-      .map(([name]) => name);
+  const mandatoryBranches = Object.entries(mappingState.inputBranchStates)
+    .filter(([, state]) => state === 'mandatory')
+    .map(([name]) => name);
+
+  const startSearch = async () => {
+    if (!parseResult) return;
+    setScreen('mapping');
 
     // Build LLM config if active provider has a valid connection
     // (null in demo sessions → regular symbolic search, no token cost)
@@ -598,6 +581,25 @@ export function App() {
       );
     }
   };
+
+  const handleLoadMissing = () => {
+    if (!parseResult) return;
+    void loadMissingItems(
+      parseResult.items,
+      mandatoryBranches.length > 0 ? mandatoryBranches : undefined,
+      resolveLlmConfig(llmState.activeProvider, llmState.configs, isDemoSession),
+    );
+  };
+
+  // Items whose results never arrived: a request failed, or the visit ended early.
+  const isLoadingItems =
+    mappingState.isBatchLoading ||
+    mappingState.isLoadingCandidates ||
+    mappingState.isPipelineEnhancing;
+  const missingItemCount =
+    parseResult && mappingState.mappingResponse && !isLoadingItems
+      ? mappingState.totalItems - mappingState.mappingResponse.items.filter(Boolean).length
+      : 0;
 
   const handleContinueAnyway = () => {
     llmWarningDismissed.current = true;
@@ -625,13 +627,23 @@ export function App() {
     }
   };
 
+  // A resumed session is real work, not a demo, and must not receive results
+  // still on their way for the session it replaces.
+  const handlePickerResume = (tabId: string) => {
+    cancelBatchLoading();
+    setIsDemoSession(false);
+    session.handlePickerResume(tabId);
+  };
+
   // Session file load handler for input screen
   const handleSessionFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      // A user-loaded session is real work, not a demo → allow the LLM.
-      setIsDemoSession(false);
-      session.handleLoadSessionFile(file);
+      session.handleLoadSessionFile(file, () => {
+        cancelBatchLoading();
+        // A user-loaded session is real work, not a demo → allow the LLM.
+        setIsDemoSession(false);
+      });
     }
     // Reset input so re-selecting same file triggers change
     e.target.value = '';
@@ -734,6 +746,23 @@ export function App() {
             </button>
           </div>
         )}
+        {missingItemCount > 0 && (
+          <div
+            role="status"
+            className="flex items-center justify-center gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800"
+          >
+            <span>
+              {missingItemCount} of {mappingState.totalItems} items have no results yet.
+              {mappingState.batchLoadingError && ` The last request failed: ${mappingState.batchLoadingError}`}
+            </span>
+            <button
+              onClick={handleLoadMissing}
+              className="shrink-0 rounded border border-amber-300 px-2 py-1 font-medium hover:bg-amber-100"
+            >
+              Load missing items
+            </button>
+          </div>
+        )}
         {stalePresetWarning && (
           <StalePresetBanner
             payloadPipelineVersion={stalePresetWarning.payloadPipelineVersion}
@@ -758,7 +787,7 @@ export function App() {
           <SessionPickerModal
             sessions={pickerSessions}
             currentTabId={activeTabId() ?? ''}
-            onResume={(tabId) => session.handlePickerResume(tabId)}
+            onResume={handlePickerResume}
             onDelete={(tabId) => {
               deleteFromRegistry(tabId);
               setPickerSessions(readRegistry());
@@ -892,12 +921,28 @@ export function App() {
         ) : (
           <div className="flex flex-1 items-center justify-center">
             <div className="text-center">
-              <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-2 border-gray-300 border-t-blue-600" />
-              <p className="text-sm text-gray-500">
-                Loading FOLIO ontology and searching for candidates...
-              </p>
+              {mappingState.isLoadingCandidates ? (
+                <>
+                  <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-2 border-gray-300 border-t-blue-600" />
+                  <p className="text-sm text-gray-500">
+                    Loading FOLIO ontology and searching for candidates...
+                  </p>
+                </>
+              ) : (
+                <p className="text-sm text-gray-700" role="alert">
+                  The search did not finish. Your items are still here.
+                </p>
+              )}
               {mappingState.error && (
                 <p className="mt-2 text-sm text-red-600">{mappingState.error}</p>
+              )}
+              {!mappingState.isLoadingCandidates && parseResult && (
+                <button
+                  onClick={() => void startSearch()}
+                  className="mr-2 mt-4 rounded bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-700"
+                >
+                  Try again
+                </button>
               )}
               <button
                 onClick={() => {
@@ -949,7 +994,7 @@ export function App() {
         <SessionPickerModal
           sessions={pickerSessions}
           currentTabId={activeTabId() ?? ''}
-          onResume={(tabId) => session.handlePickerResume(tabId)}
+          onResume={handlePickerResume}
           onDelete={(tabId) => {
             deleteFromRegistry(tabId);
             setPickerSessions(readRegistry());

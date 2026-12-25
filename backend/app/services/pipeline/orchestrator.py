@@ -32,7 +32,7 @@ from app.models.pipeline_models import PreScanResult, PreScanSegment
 from app.services.pipeline.stage1_filter import run_stage1
 from app.services.pipeline.stage1b_expand import run_stage1b
 from app.services.pipeline.stage2_rank import run_stage2
-from app.services.pipeline.stage3_judge import run_stage3
+from app.services.pipeline.stage3_judge import judge_was_unreachable, run_stage3
 
 logger = logging.getLogger(__name__)
 
@@ -224,6 +224,7 @@ async def _process_item(
         # Stage 3: Judge validation — only send top N to reduce output size
         ranked_for_judge = ranked[:_MAX_JUDGE_CANDIDATES]
         judged = await run_stage3(item.text, prescan, ranked_for_judge, scoped_lookup, llm_config, api_key=api_key)
+        judge_unavailable = judge_was_unreachable(judged)
 
         # Also pass through any ranked candidates beyond top N (unjudged)
         judged_hashes = {j.iri_hash for j in judged}
@@ -263,6 +264,7 @@ async def _process_item(
             stage3_boosted=stage3_boosted,
             stage3_penalized=stage3_penalized,
             stage3_rejected=stage3_rejected,
+            judge_unavailable=judge_unavailable,
         )
 
         return item_result, item_meta

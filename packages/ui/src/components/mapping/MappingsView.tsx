@@ -40,7 +40,7 @@ function collectMappedConcepts(
 ): MappedConcept[] {
   const selectedHashes = selections[itemIndex] || [];
   if (selectedHashes.length === 0) return [];
-  const item = mappingResponse.items.find((i) => i.item_index === itemIndex);
+  const item = mappingResponse.items.find((i) => i?.item_index === itemIndex);
   if (!item) return [];
   const concepts: MappedConcept[] = [];
   for (const group of item.branch_groups) {
@@ -359,7 +359,7 @@ export function MappingsView({
 
   // Current item for DetailPanel
   const currentItem: ItemMappingResult | undefined = selectedItemIndex !== null
-    ? mappingResponse.items.find((i) => i.item_index === selectedItemIndex)
+    ? mappingResponse.items.find((i) => i?.item_index === selectedItemIndex)
     : undefined;
 
   // Draw SVG lines
