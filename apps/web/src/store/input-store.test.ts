@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useInputStore } from './input-store';
 import type { ParseResult } from '@folio-mapper/core';
+import { buildInputHierarchy } from '../lib/input-hierarchy';
 
 const mockFlatResult: ParseResult = {
   format: 'flat',
@@ -119,6 +120,42 @@ describe('input-store', () => {
       [2, 'Tort Law'],
     ]);
     expect(parseResult).toMatchObject({ total_items: 3, headers: null });
+  });
+
+  it('includeTitle makes the title the first item, above the column names', () => {
+    const store = useInputStore.getState();
+    store.setParseResult({ ...mockFlatResult, title: 'Litigation', headers: ['Agency Law', 'Code'] });
+    store.includeTitle();
+    store.includeTitle();
+    store.includeHeaderRow();
+    const { parseResult } = useInputStore.getState();
+    expect(parseResult?.items.map((i) => [i.index, i.text])).toEqual([
+      [0, 'Litigation'],
+      [1, 'Agency Law'],
+      [2, 'Contract Law'],
+      [3, 'Tort Law'],
+    ]);
+    expect(parseResult?.total_items).toBe(4);
+  });
+
+  it('includeTitle adds the title to an outline as an entry of its own', () => {
+    const child = { label: 'Leases', depth: 1, children: [] };
+    useInputStore.getState().setParseResult({
+      ...mockFlatResult,
+      format: 'hierarchical',
+      title: 'Litigation',
+      hierarchy: [{ label: 'Corporate', depth: 0, children: [child] }],
+      items: [
+        { text: 'Corporate', index: 0, ancestry: [] },
+        { text: 'Leases', index: 1, ancestry: ['Corporate'] },
+      ],
+    });
+    useInputStore.getState().includeTitle();
+    const tree = buildInputHierarchy(useInputStore.getState().parseResult);
+    expect(tree).toMatchObject([
+      { label: 'Litigation', item_index: 0, children: [] },
+      { label: 'Corporate', item_index: 1, children: [{ label: 'Leases', item_index: 2 }] },
+    ]);
   });
 
   it('includeHeaderRow takes the label from the item column', () => {

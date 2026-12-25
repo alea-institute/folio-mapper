@@ -233,4 +233,23 @@ describe('ConfirmationScreen', () => {
     expect(screen.getByText(/We left out hidden columns/)).toHaveTextContent('ID, Old name');
     expect(screen.getByText(/We left out the title/)).toHaveTextContent('Practice Areas 2026');
   });
+
+  it('lets the user include the title, which can be the first item', () => {
+    const noop = () => {};
+    const onIncludeTitle = vi.fn();
+    const show = (title_is_item: boolean) => (
+      <ConfirmationScreen
+        result={{ ...flatResult, title: 'Litigation', title_is_item }}
+        onEdit={noop}
+        onContinue={noop}
+        onTreatAsFlat={noop}
+        onIncludeTitle={onIncludeTitle}
+      />
+    );
+    const { rerender } = render(show(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Include title as an item' }));
+    expect(onIncludeTitle).toHaveBeenCalledOnce();
+    rerender(show(true));
+    expect(screen.queryByText(/We left out the title/)).toBeNull();
+  });
 });
