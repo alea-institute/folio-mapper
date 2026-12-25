@@ -151,6 +151,10 @@ async def run_mandatory_fallback(
             ))
             continue
 
+        # A concept can have parents in several branches. Every other search, and each
+        # export, places it in one of them, so it belongs to this branch only there.
+        branch_hashes = {h for h in branch_hashes if get_branch_for_class(folio, h) == branch_name}
+
         # Step 1: Permissive local search
         local_results = await asyncio.to_thread(
             _search_within_branch, folio, item_text, branch_hashes, threshold=0.1,

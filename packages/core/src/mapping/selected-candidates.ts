@@ -14,8 +14,8 @@ export function selectedCandidates(
   if (!item) return [];
   const missing = new Set(selected);
   const candidates = item.branch_groups.flatMap((group) => group.candidates);
-  const found = candidates.filter((c) => missing.has(c.iri_hash));
-  for (const c of found) missing.delete(c.iri_hash);
+  // An older session can hold one concept in two branches. It counts once.
+  const found = candidates.filter((c) => missing.delete(c.iri_hash));
 
   for (const candidate of candidates) {
     if (missing.size === 0) break;

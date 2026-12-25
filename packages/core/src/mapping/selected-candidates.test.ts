@@ -47,3 +47,9 @@ it('returns nothing for an unselected item, an unknown hash, or an item without 
   expect(selectedCandidates(item, ['Rgone'])).toEqual([]);
   expect(selectedCandidates(undefined, ['Rcomp'])).toEqual([]);
 });
+
+it('returns a concept once when an older session holds it in two branches', () => {
+  const [group] = item.branch_groups;
+  const twice = { ...item, branch_groups: [group, { ...group, branch: 'Service' }] };
+  expect(selectedCandidates(twice, ['Rcomp'])).toEqual([candidate]);
+});
