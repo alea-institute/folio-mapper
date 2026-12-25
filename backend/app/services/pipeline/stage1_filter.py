@@ -21,6 +21,7 @@ from app.services.folio_service import (
     _generate_search_terms,
     _resolve_branch_children,
     _resolve_branch_level_hashes,
+    _searchable_term,
     _see_also_within_branch,
     get_branch_for_class,
     get_folio,
@@ -47,6 +48,7 @@ def _search_within_branch(
 
     Returns list of (iri_hash, owl_class, score) tuples.
     """
+    term = _searchable_term(folio, term)
     content_words = _content_words(term)
     if not content_words:
         from app.services.folio_service import _tokenize

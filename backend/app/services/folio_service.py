@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+import unicodedata
 from functools import lru_cache
 
 from folio import FOLIO, FOLIO_TYPE_IRIS, FOLIOTypes
@@ -545,6 +546,33 @@ def _compute_relevance_score(
     )
 
 
+# Characters that text copied from PDFs, Word, or web pages carries without showing them:
+# soft hyphen, zero-width space, word joiner, and byte-order mark.
+_INVISIBLE = dict.fromkeys(map(ord, "\u00ad\u200b\u2060\ufeff"))
+
+
+def _searchable_term(folio: FOLIO, term: str) -> str:
+    """Return the term in the characters that FOLIO's labels use.
+
+    Most labels write names without accents ("Quebec"), but some labels and many
+    translations keep them. The spelling with the closer match wins.
+    """
+    term = unicodedata.normalize("NFKC", term.translate(_INVISIBLE))
+    if term.isascii():
+        return term
+    plain = "".join(
+        char for char in unicodedata.normalize("NFD", term) if not unicodedata.combining(char)
+    )
+    plain = unicodedata.normalize("NFC", plain)
+    if plain == term:
+        return term
+
+    def closest(text: str) -> float:
+        return next((score for _, score in folio.search_by_label(text, limit=25)), 0)
+
+    return plain if closest(plain) > closest(term) else term
+
+
 def _generate_search_terms(term: str) -> list[str]:
     """Generate search terms: full phrase, sub-phrases, content words, expansions.
 
@@ -876,6 +904,7 @@ def search_candidates(
     traversal, and branch-scoped embedding search.
     """
     folio = get_folio()
+    term = _searchable_term(folio, term)
 
     content_words = _content_words(term)
     if not content_words:
