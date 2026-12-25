@@ -49,7 +49,8 @@ export class OfflineAPI {
     };
     if (url.origin !== ORIGIN) return reject();
     if (!path.startsWith('/api/')) {
-      if (method === 'GET' && assets.has(path) && !url.search) return route.continue();
+      const isNewSession = path === '/' && url.search === '?new=1';
+      if (method === 'GET' && assets.has(path) && (!url.search || isNewSession)) return route.continue();
       return reject();
     }
     if (url.search) return reject();
