@@ -460,7 +460,9 @@ export function MappingsView({
         </div>
 
       {/* 3-panel layout */}
-      <div className="relative flex min-h-0 flex-1">
+      {/* The connecting lines need the columns side by side, so a narrow screen scrolls sideways */}
+      <div className="flex min-h-0 flex-1 overflow-x-auto">
+      <div className="relative flex min-h-0 min-w-[1060px] flex-1">
         {/* SVG overlay spanning left pane + gutter + middle pane */}
         <svg
           ref={svgRef}
@@ -620,6 +622,7 @@ export function MappingsView({
             </div>
           )}
         </div>
+      </div>
       </div>
       </div>
 

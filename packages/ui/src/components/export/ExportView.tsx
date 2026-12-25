@@ -110,7 +110,7 @@ export function ExportView({
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-white">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-gray-200 px-6 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 px-6 py-3">
         <div>
           <h1 className="text-lg font-semibold text-gray-900">Export Mappings</h1>
           <p className="text-sm text-gray-500">
@@ -171,9 +171,9 @@ export function ExportView({
       )}
 
       {/* Main content: Tree + Detail */}
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         {/* Tree panel */}
-        <div className="flex-1 overflow-y-auto border-r border-gray-200 p-4">
+        <div className="min-h-0 flex-1 overflow-y-auto border-gray-200 p-4 md:border-r">
           {isLoadingTree ? (
             <div className="flex items-center justify-center py-12">
               <div className="text-center">
@@ -191,7 +191,7 @@ export function ExportView({
         </div>
 
         {/* Detail panel */}
-        <div className="w-80 shrink-0 overflow-y-auto p-4">
+        <div className="max-h-[40%] shrink-0 overflow-y-auto border-t border-gray-200 p-4 md:max-h-none md:w-80 md:border-t-0">
           <ExportDetailPanel concept={selectedConcept} />
         </div>
       </div>
