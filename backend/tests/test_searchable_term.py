@@ -33,6 +33,7 @@ def ontology():
 CASES = [
     pytest.param("Con\u00adtract Law", "Contract Law", id="soft hyphen"),
     pytest.param("Contract\u200b Law\ufeff", "Contract Law", id="zero-width characters"),
+    pytest.param("Contract\u200bLaw", "Contract Law", id="zero-width space between words"),
     pytest.param("Probation Of\ufb01cer", "Probation Officer", id="ligature"),
     pytest.param("Ｃｏｎｔｒａｃｔ Law", "Contract Law", id="full-width letters"),
     pytest.param("Québec", "Quebec", id="accent that the label lacks"),
@@ -55,3 +56,9 @@ def test_search_within_a_branch_finds_the_label(ontology, typed, label):
     hashes = {f"R{i}" for i in range(len(LABELS))}
     _, best, score = max(_search_within_branch(ontology, typed, hashes, 0.3), key=lambda r: r[2])
     assert (best.label, score) == (label, 99.0)
+
+
+@pytest.mark.parametrize("mark", ["\u2122", "\u2120"])
+def test_a_mark_does_not_become_letters_of_the_word_before_it(ontology, mark):
+    term = folio_service._searchable_term(ontology, f"Trademark{mark} Licensing")
+    assert term == "Trademark Licensing"

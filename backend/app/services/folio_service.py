@@ -546,9 +546,11 @@ def _compute_relevance_score(
     )
 
 
-# Characters that text copied from PDFs, Word, or web pages carries without showing them:
-# soft hyphen, zero-width space, word joiner, and byte-order mark.
-_INVISIBLE = dict.fromkeys(map(ord, "\u00ad\u200b\u2060\ufeff"))
+# Characters that text copied from PDFs, Word, or web pages carries without showing them.
+# A soft hyphen, a word joiner, and a byte-order mark can sit inside a word. A zero-width
+# space separates words. The marks ™ and ℠ would become the letters "TM" and "SM" below,
+# which hides the word before them.
+_CLEANED = dict.fromkeys(map(ord, "\u00ad\u2060\ufeff")) | dict.fromkeys(map(ord, "\u200b™℠"), " ")
 
 
 def _searchable_term(folio: FOLIO, term: str) -> str:
@@ -557,9 +559,9 @@ def _searchable_term(folio: FOLIO, term: str) -> str:
     Most labels write names without accents ("Quebec"), but some labels and many
     translations keep them. The spelling with the closer match wins.
     """
-    term = unicodedata.normalize("NFKC", term.translate(_INVISIBLE))
     if term.isascii():
         return term
+    term = " ".join(unicodedata.normalize("NFKC", term.translate(_CLEANED)).split())
     plain = "".join(
         char for char in unicodedata.normalize("NFD", term) if not unicodedata.combining(char)
     )
