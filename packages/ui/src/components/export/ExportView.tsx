@@ -11,6 +11,7 @@ import { EXPORT_FORMATS } from '@folio-mapper/core';
 import { ExportOptionsBar } from './ExportOptionsBar';
 import { ExportTree } from './ExportTree';
 import { ExportDetailPanel } from './ExportDetailPanel';
+import { useDialog } from '../../hooks/useDialog';
 
 interface ExportViewProps {
   totalItems: number;
@@ -33,6 +34,7 @@ export function ExportView({
   branchSortMode,
   customBranchOrder,
 }: ExportViewProps) {
+  const dialog = useDialog(onClose);
   const [format, setFormat] = useState<ExportFormat>('html');
   const [exportScope, setExportScope] = useState<ExportScope>('mapped_only');
   const [includeConfidence, setIncludeConfidence] = useState(true);
@@ -108,7 +110,11 @@ export function ExportView({
   const formatLabel = EXPORT_FORMATS.find((f) => f.value === format)?.label || format;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-white">
+    <div
+      {...dialog}
+      aria-label="Export mappings"
+      className="fixed inset-0 z-50 flex flex-col bg-white focus:outline-none"
+    >
       {/* Header */}
       <div className="flex items-center justify-between border-b border-gray-200 px-6 py-3">
         <div>

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { SuggestionEntry } from '@folio-mapper/core';
 import { BRANCH_COLORS } from '@folio-mapper/core';
+import { useDialog } from '../../hooks/useDialog';
 
 interface SuggestionEditModalProps {
   entry: SuggestionEntry;
@@ -15,6 +16,7 @@ export function SuggestionEditModal({
   onSave,
   onClose,
 }: SuggestionEditModalProps) {
+  const dialog = useDialog(onClose);
   const [label, setLabel] = useState(entry.suggested_label);
   const [definition, setDefinition] = useState(entry.suggested_definition);
   const [synonymsText, setSynonymsText] = useState(entry.suggested_synonyms.join(', '));
@@ -42,10 +44,9 @@ export function SuggestionEditModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 focus:outline-none"
       onClick={onClose}
-      role="dialog"
-      aria-modal="true"
+      {...dialog}
       aria-label="Edit suggestion"
     >
       <div

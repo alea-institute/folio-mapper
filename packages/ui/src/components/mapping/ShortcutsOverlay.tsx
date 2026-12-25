@@ -1,3 +1,5 @@
+import { useDialog } from '../../hooks/useDialog';
+
 interface ShortcutsOverlayProps {
   onClose: () => void;
 }
@@ -29,15 +31,15 @@ function Kbd({ children }: { children: string }) {
 }
 
 export function ShortcutsOverlay({ onClose }: ShortcutsOverlayProps) {
+  const dialog = useDialog(onClose);
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/30"
       onClick={onClose}
     >
       <div
-        className="w-96 rounded-lg bg-white p-5 shadow-lg"
-        role="dialog"
-        aria-modal="true"
+        className="w-96 rounded-lg bg-white p-5 shadow-lg focus:outline-none"
+        {...dialog}
         aria-label="Keyboard shortcuts"
         onClick={(e) => e.stopPropagation()}
       >

@@ -8,6 +8,7 @@ import type {
 } from '@folio-mapper/core';
 import { DetailPanel } from './DetailPanel';
 import { EntityGraphModal } from './EntityGraphModal';
+import { useDialog } from '../../hooks/useDialog';
 
 const EntityGraph = lazy(() =>
   import('./graph/EntityGraph').then((m) => ({ default: m.EntityGraph })),
@@ -423,22 +424,14 @@ export function MappingsView({
     };
   }, [drawLines]);
 
-  // Escape to close
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
-  }, [onClose]);
+  const dialog = useDialog(onClose);
 
   const nodes = inputHierarchy || [];
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6"
-      role="dialog"
-      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6 focus:outline-none"
+      {...dialog}
       aria-label="Input-to-Output Mappings"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
