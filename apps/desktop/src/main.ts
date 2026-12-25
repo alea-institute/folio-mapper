@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, safeStorage } from "electron";
 import * as path from "path";
 import * as fs from "fs";
 import log from "electron-log";
-import { chooseAppPort } from "./app-port";
+import { chooseAppPort, DEV_APP_URL } from "./app-port";
 import { BackendManager } from "./backend-manager";
 import { LlamafileManager } from "./llamafile-manager";
 import { findFreePort } from "./port-finder";
@@ -28,7 +28,7 @@ async function createWindow(port: number): Promise<void> {
   });
 
   if (isDev) {
-    await mainWindow.loadURL("http://localhost:5173");
+    await mainWindow.loadURL(DEV_APP_URL);
     mainWindow.webContents.openDevTools();
   } else {
     await mainWindow.loadURL(`http://127.0.0.1:${port}/`);

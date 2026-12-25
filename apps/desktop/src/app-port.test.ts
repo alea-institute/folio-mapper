@@ -3,7 +3,7 @@ import * as net from "net";
 import * as os from "os";
 import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { chooseAppPort } from "./app-port";
+import { chooseAppPort, DEV_APP_URL } from "./app-port";
 
 let stateFile: string;
 const servers: net.Server[] = [];
@@ -71,4 +71,10 @@ describe("chooseAppPort", () => {
       expect(await chooseAppPort(stateFile, 0)).toEqual(chosen);
     },
   );
+});
+
+it("opens the port that Vite serves during development", () => {
+  const config = fs.readFileSync(path.join(__dirname, "../../web/vite.config.ts"), "utf-8");
+  const [, port] = config.match(/server: \{\s*port: (\d+)/) ?? [];
+  expect(DEV_APP_URL).toBe(`http://localhost:${port}`);
 });
