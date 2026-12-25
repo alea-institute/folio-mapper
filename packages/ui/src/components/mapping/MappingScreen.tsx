@@ -340,9 +340,10 @@ export function MappingScreen({
       />
 
       {currentItem && (
-        <div className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-y-visible">
+          {/* Two columns side by side; on a narrow screen they stack and scroll as one page */}
           {/* Left column: Your Input (sticky) + Candidate Panel */}
-          <div className="flex w-1/2 flex-col border-r border-gray-200">
+          <div className="flex w-full shrink-0 flex-col border-gray-200 md:w-1/2 md:shrink md:border-r">
             {/* Sticky "Your Input" header + Select All / Clear / Branch Options */}
             <div className="shrink-0 border-b border-gray-200 bg-white px-4 pt-3 pb-3">
               <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-blue-600">Your Input</p>
@@ -576,7 +577,7 @@ export function MappingScreen({
           </div>
 
           {/* Right column: Selection Tree + Detail Panel */}
-          <div className="flex w-1/2 flex-col">
+          <div className="flex w-full shrink-0 flex-col md:w-1/2 md:shrink">
             {/* Top half: Current Selection(s) */}
             <div className="flex min-h-0 flex-1 flex-col border-b border-gray-200">
               <div className="shrink-0 border-b border-gray-300 bg-gray-200 px-4 py-1.5">
