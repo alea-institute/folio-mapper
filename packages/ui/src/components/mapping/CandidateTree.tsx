@@ -28,7 +28,7 @@ function buildHierarchyTree(candidates: FolioCandidate[]): HierarchyNode[] {
     let siblings = roots;
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i];
-      let node = siblings.find((n) => n.label === seg.label);
+      let node = siblings.find((n) => n.iriHash === seg.iri_hash);
       if (!node) {
         node = { label: seg.label, iriHash: seg.iri_hash, candidate: null, children: [] };
         siblings.push(node);
@@ -274,7 +274,7 @@ export function CandidateTree({
                 ) : (
                   tree.map((node) => (
                     <HierarchyNodeComponent
-                      key={node.label}
+                      key={node.iriHash}
                       node={node}
                       pathKey={`${branchKey}::${node.label}`}
                       depth={0}
@@ -382,7 +382,7 @@ function HierarchyNodeComponent({
           <div className="ml-2">
             {node.children.map((child) => (
               <HierarchyNodeComponent
-                key={child.label}
+                key={child.iriHash}
                 node={child}
                 pathKey={`${pathKey}::${child.label}`}
                 depth={depth + 1}
@@ -437,7 +437,7 @@ function HierarchyNodeComponent({
         <div className="ml-2">
           {node.children.map((child) => (
             <HierarchyNodeComponent
-              key={child.label}
+              key={child.iriHash}
               node={child}
               pathKey={`${pathKey}::${child.label}`}
               depth={depth + 1}

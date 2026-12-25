@@ -49,7 +49,7 @@ function buildOutputTree(concepts: FolioCandidate[]): OutputTreeNode[] {
     let siblings = roots;
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i];
-      let node = siblings.find((n) => n.label === seg.label);
+      let node = siblings.find((n) => n.iriHash === seg.iri_hash);
       if (!node) {
         node = { label: seg.label, iriHash: seg.iri_hash, concept: null, children: [] };
         siblings.push(node);
@@ -122,7 +122,7 @@ function OutputNodeComponent({
           <div className="ml-2">
             {node.children.map((child) => (
               <OutputNodeComponent
-                key={child.label}
+                key={child.iriHash}
                 node={child}
                 depth={depth + 1}
                 selectedConceptIri={selectedConceptIri}
@@ -163,7 +163,7 @@ function OutputNodeComponent({
         <div className="ml-2">
           {node.children.map((child) => (
             <OutputNodeComponent
-              key={child.label}
+              key={child.iriHash}
               node={child}
               depth={depth + 1}
               selectedConceptIri={selectedConceptIri}
@@ -504,7 +504,7 @@ export function MappingsView({
                   <div className="ml-4 border-l border-gray-100 pl-1">
                     {tree.map((node) => (
                       <OutputNodeComponent
-                        key={node.label}
+                        key={node.iriHash}
                         node={node}
                         depth={0}
                         selectedConceptIri={selectedConceptIri}

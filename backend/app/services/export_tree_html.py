@@ -50,7 +50,7 @@ def _build_tree_nodes(concepts: list[dict]) -> list[dict]:
         for i, seg in enumerate(segments):
             existing = None
             for node in siblings:
-                if node["label"] == seg["label"]:
+                if node["iri_hash"] == seg["iri_hash"]:
                     existing = node
                     break
             if existing is None:
