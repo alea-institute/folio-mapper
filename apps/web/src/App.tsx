@@ -5,7 +5,7 @@ import {
   removeEncryptedKey, clearVault, clearDeviceKey,
   triggerOWLUpdateCheck, forceOWLUpdate,
 } from '@folio-mapper/core';
-import type { SuggestionEntry, ReviewEntry, LLMProviderType } from '@folio-mapper/core';
+import type { BranchSearches, SuggestionEntry, ReviewEntry, LLMProviderType } from '@folio-mapper/core';
 import {
   AppShell,
   InputScreen,
@@ -406,6 +406,8 @@ export function App() {
   // Searches that run or found nothing. A branch without a match stays empty, so
   // each visit to the item would otherwise repeat the search, and pay for it.
   const fallbackDone = useRef<Set<string>>(new Set());
+  // What the open searches and the failed ones say in place of "No candidates found".
+  const [branchSearches, setBranchSearches] = useState<Record<string, BranchSearches>>({});
   const { mappingResponse, currentItemIndex, branchStates } = mappingState;
   useEffect(() => {
     if (!mappingResponse || screen !== 'mapping') return;
@@ -433,6 +435,17 @@ export function App() {
     const toFetch = mandatoryMissing.filter((b) => !fallbackDone.current.has(searchKey(b)));
     if (toFetch.length === 0) return;
     for (const b of toFetch) fallbackDone.current.add(searchKey(b));
+    const itemKey = JSON.stringify([currentItemIndex, currentItem.item_text]);
+    const setSearchState = (state?: BranchSearches[string]) =>
+      setBranchSearches((searches) => {
+        const next = { ...searches[itemKey] };
+        for (const b of toFetch) {
+          if (state) next[b] = state;
+          else delete next[b];
+        }
+        return { ...searches, [itemKey]: next };
+      });
+    setSearchState('searching');
 
     loadMandatoryFallback(
       currentItemIndex,
@@ -446,6 +459,11 @@ export function App() {
       for (const b of toFetch) {
         if (!withoutMatch.includes(b)) fallbackDone.current.delete(searchKey(b));
       }
+      setSearchState();
+    }).catch(() => {
+      // The next visit to the item tries again.
+      for (const b of toFetch) fallbackDone.current.delete(searchKey(b));
+      setSearchState('failed');
     });
   }, [
     mappingResponse,
@@ -1016,6 +1034,11 @@ export function App() {
             isBatchLoading={mappingState.isBatchLoading}
             batchLoadingError={mappingState.batchLoadingError}
             isPipelineEnhancing={mappingState.isPipelineEnhancing}
+            branchSearches={
+              branchSearches[
+                JSON.stringify([currentItemIndex, mappingResponse?.items[currentItemIndex]?.item_text])
+              ]
+            }
             checkedItemCount={mappingState.totalItems - mappingState.uncheckedItems.length}
             onOpenSubmission={() => {
               suggestionSubmit.resetSubmission();

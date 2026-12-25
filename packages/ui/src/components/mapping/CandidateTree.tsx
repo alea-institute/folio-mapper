@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
-import type { BranchGroup, BranchState, FolioCandidate } from '@folio-mapper/core';
+import type { BranchGroup, BranchSearches, BranchState, FolioCandidate } from '@folio-mapper/core';
 import { selectVisibleCandidates } from '@folio-mapper/core';
 import { ConfidenceBadge } from './ConfidenceBadge';
 import {
@@ -62,6 +62,7 @@ interface CandidateTreeProps {
   collapseOneLevelSignal?: number;
   searchFilterHashes?: string[] | null;
   isProcessing?: boolean;
+  branchSearches?: BranchSearches;
 }
 
 export function CandidateTree({
@@ -79,6 +80,7 @@ export function CandidateTree({
   collapseOneLevelSignal,
   searchFilterHashes,
   isProcessing,
+  branchSearches,
 }: CandidateTreeProps) {
   const [collapsedNodes, setCollapsedNodes] = useState<Set<string>>(new Set());
 
@@ -266,8 +268,12 @@ export function CandidateTree({
                       <span className="text-xs text-gray-500">Processing with LLM...</span>
                     </div>
                   ) : (
-                  <p className="py-1 text-xs text-gray-400">
-                    {isMandatory
+                  <p className="py-1 text-xs text-gray-600">
+                    {branchSearches?.[group.branch] === 'searching'
+                      ? 'Searching this branch\u2026'
+                      : branchSearches?.[group.branch] === 'failed'
+                      ? 'The search of this branch failed. Try a manual search, or come back to this item to search again.'
+                      : isMandatory
                       ? 'No candidates found \u2014 try a manual search or expand the Top N slider above'
                       : 'No candidates in Top N filter \u2014 try expanding the slider above or a manual search'}
                   </p>

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import type {
   BranchGroup,
   BranchSortMode,
-  BranchState,
+  BranchSearches, BranchState,
   FolioCandidate,
   FolioStatus,
   ItemMappingResult,
@@ -89,6 +89,7 @@ interface MappingScreenProps {
   isBatchLoading?: boolean;
   batchLoadingError?: string | null;
   isPipelineEnhancing?: boolean;
+  branchSearches?: BranchSearches;
   checkedItemCount?: number;
 }
 
@@ -187,6 +188,7 @@ export function MappingScreen({
   isBatchLoading,
   batchLoadingError,
   isPipelineEnhancing,
+  branchSearches,
   checkedItemCount,
 }: MappingScreenProps) {
   const [showBranchOptions, setShowBranchOptions] = useState(false);
@@ -595,6 +597,7 @@ export function MappingScreen({
                 collapseOneLevelSignal={collapseOneLevelSignal}
                 searchFilterHashes={searchFilterHashes}
                 isProcessing={isBatchLoading || isLoadingCandidates}
+                branchSearches={branchSearches}
               />
             </div>
           </div>

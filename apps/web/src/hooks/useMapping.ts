@@ -322,7 +322,7 @@ export function useMapping() {
     [appendMappingItems, setBatchLoading, stopBatchLoading],
   );
 
-  /** Returns the branches that the search answered without a match. */
+  /** Returns the branches that the search answered without a match. Throws when it fails. */
   const loadMandatoryFallback = useCallback(
     async (
       itemIndex: number,
@@ -339,21 +339,16 @@ export function useMapping() {
       if (mandatoryWithNoCandidates.length === 0) return [];
 
       const list = listRef.current;
-      try {
-        const response = await fetchMandatoryFallback(
-          itemText,
-          itemIndex,
-          mandatoryWithNoCandidates,
-          llmConfig,
-        );
-        if (list !== listRef.current) return [];
-        mergeFallbackResults(response.item_index, response.fallback_results);
-        const found = response.fallback_results.filter((r) => r.candidates.length > 0);
-        return mandatoryWithNoCandidates.filter((b) => !found.some((r) => r.branch === b));
-      } catch {
-        // Non-fatal: silently fail if backend/LLM unavailable
-        return [];
-      }
+      const response = await fetchMandatoryFallback(
+        itemText,
+        itemIndex,
+        mandatoryWithNoCandidates,
+        llmConfig,
+      );
+      if (list !== listRef.current) return [];
+      mergeFallbackResults(response.item_index, response.fallback_results);
+      const found = response.fallback_results.filter((r) => r.candidates.length > 0);
+      return mandatoryWithNoCandidates.filter((b) => !found.some((r) => r.branch === b));
     },
     [mergeFallbackResults],
   );
