@@ -132,6 +132,23 @@ describe('mapping-store', () => {
     expect(useMappingStore.getState().currentItemIndex).toBe(0);
   });
 
+  it('takes a skip back', () => {
+    const store = () => useMappingStore.getState();
+    store().startMapping(mockResponse);
+    store().skipItem();
+    store().prevItem();
+    store().unskipItem();
+    expect(store().nodeStatuses[0]).toBe('pending');
+    expect(store().currentItemIndex).toBe(0);
+
+    // Choosing a concept takes it back too, and "Next" then completes the item.
+    store().skipItem();
+    store().prevItem();
+    store().toggleCandidate(0, 'a-new-choice');
+    store().nextItem();
+    expect(store().nodeStatuses[0]).toBe('completed');
+  });
+
   it('skipItem marks as skipped and advances', () => {
     useMappingStore.getState().startMapping(mockResponse);
     useMappingStore.getState().skipItem();

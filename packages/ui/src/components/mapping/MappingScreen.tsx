@@ -53,6 +53,7 @@ interface MappingScreenProps {
   onPrev: () => void;
   onNext: () => void;
   onSkip: () => void;
+  onUnskip: () => void;
   onGoTo: (index: number) => void;
   onOpenGoTo: () => void;
   onCloseGoTo: () => void;
@@ -153,6 +154,7 @@ export function MappingScreen({
   onPrev,
   onNext,
   onSkip,
+  onUnskip,
   onGoTo,
   onOpenGoTo,
   onCloseGoTo,
@@ -336,6 +338,7 @@ export function MappingScreen({
         onPrev={onPrev}
         onNext={onNext}
         onSkip={onSkip}
+        onUnskip={onUnskip}
         onGoTo={onOpenGoTo}
         onAcceptAll={onAcceptAll}
         onEdit={onEdit}
