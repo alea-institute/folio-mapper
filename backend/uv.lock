@@ -439,6 +439,7 @@ dependencies = [
     { name = "folio-resolve" },
     { name = "httpx" },
     { name = "marisa-trie" },
+    { name = "numpy" },
     { name = "openai" },
     { name = "openpyxl" },
     { name = "python-multipart" },
@@ -450,13 +451,11 @@ dependencies = [
 [package.optional-dependencies]
 dev = [
     { name = "httpx" },
-    { name = "numpy" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
 ]
 embedding = [
     { name = "faiss-cpu" },
-    { name = "numpy" },
     { name = "sentence-transformers" },
 ]
 nlp = [
@@ -474,8 +473,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27.0,<1.0.0" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.27.0,<1.0.0" },
     { name = "marisa-trie", specifier = ">=1.0.0,<2.0.0" },
-    { name = "numpy", marker = "extra == 'dev'", specifier = ">=1.26,<3.0" },
-    { name = "numpy", marker = "extra == 'embedding'", specifier = ">=1.26,<3.0" },
+    { name = "numpy", specifier = ">=1.26,<3.0" },
     { name = "openai", specifier = ">=1.0.0,<2.0.0" },
     { name = "openpyxl", specifier = ">=3.1.0,<4.0.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0.0,<9.0.0" },
