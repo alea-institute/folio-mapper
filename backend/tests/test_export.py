@@ -172,6 +172,15 @@ def test_json_produces_valid_structure():
     assert mapping["concepts"][0]["label"] == "Criminal Law"
 
 
+def test_json_leaves_out_what_the_user_deselects():
+    options = _make_options(format="json", include_notes=False, include_confidence=False)
+    mapping = json.loads(generate_json(_make_request(options=options)))["mappings"][0]
+    assert "note" not in mapping
+    assert "score" not in mapping["concepts"][0]
+    assert mapping["source"] == "DUI Defense"
+    assert mapping["concepts"][0]["label"] == "Criminal Law"
+
+
 # --- RDF/Turtle tests ---
 
 
@@ -1143,12 +1152,3 @@ def test_see_also_prose_is_not_exported_as_a_reference():
     folio = _make_mock_folio({"RCriminalLaw": owl_class})
     with patch("app.services.export_scope.get_branch_for_class", return_value="Area of Law"):
         assert enrich_concept(folio, "RCriminalLaw").see_also == ["RCivilLaw"]
-
-
-def test_json_leaves_out_what_the_user_deselects():
-    options = _make_options(format="json", include_notes=False, include_confidence=False)
-    mapping = json.loads(generate_json(_make_request(options=options)))["mappings"][0]
-    assert "note" not in mapping
-    assert "score" not in mapping["concepts"][0]
-    assert mapping["source"] == "DUI Defense"
-    assert mapping["concepts"][0]["label"] == "Criminal Law"
