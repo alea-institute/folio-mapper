@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from app.models.parse_models import HierarchyNode, ParseItem, ParseResult
 
 
@@ -58,6 +60,69 @@ def detect_hierarchy(rows: list[list[str]]) -> bool:
         and single_value_ratio >= 0.6
         and len(indent_levels) >= 2
     )
+
+
+# Below this share, blank leading cells look like missing values, not like an outline.
+_MIN_INDENTED_SHARE = 0.25
+# Three letters, or one letter of a script that writes words with fewer.
+_WORD = re.compile(r"[^\W\d_]{3}|[^\W\d_a-zA-Z]")
+
+
+def _blank_repeated_parents(rows: list[list[str]]) -> list[list[str]]:
+    """Blank the leading cells that repeat the row above, as merged cells would.
+
+    A row's last filled cell always stays, so a repeated row keeps its label.
+    """
+    result: list[list[str]] = []
+    above: list[str] = []
+    for row in rows:
+        cells = list(row)
+        for i in range(min(len(row) - 1, len(above))):
+            if not row[i].strip() or row[i].strip() != above[i].strip():
+                break
+            if not any(cell.strip() for cell in row[i + 1 :]):
+                break
+            cells[i] = ""
+        result.append(cells)
+        above = row
+    return result
+
+
+def read_outline(rows: list[list[str]]) -> list[list[str]] | None:
+    """Return the rows with one cell per known parent, or None for a flat table.
+
+    Beyond what detect_hierarchy accepts, this finds outlines that put a parent on
+    its first child's row, repeat the parent on every row, or have few children.
+    """
+    if detect_hierarchy(rows):
+        return rows
+
+    filled = _blank_repeated_parents([r for r in rows if any(c.strip() for c in r)])
+    if len(filled) < 2:
+        return None
+
+    levels = [_indent_level(row) for row in filled]
+    top = min(levels)
+    if levels[0] != top:
+        return None  # An outline opens with a parent.
+    if sum(level > top for level in levels) < _MIN_INDENTED_SHARE * len(levels):
+        return None
+    # Row numbers and codes identify rows; they are not parents.
+    if not any(_WORD.search(row[top]) for row, level in zip(filled, levels) if level == top):
+        return None
+    return filled
+
+
+def opens_with_parent(rows: list[list[str]]) -> bool:
+    """True if the first row is an outline's first parent, so it cannot be a header.
+
+    The row below a header starts at the top level. A row below a parent may not.
+    """
+    outline = read_outline(rows)
+    if outline is None:
+        return False
+    levels = [_indent_level(row) for row in outline if any(c.strip() for c in row)]
+    return levels[1] > levels[0]
 
 
 def build_tree(rows: list[list[str]]) -> list[HierarchyNode]:
