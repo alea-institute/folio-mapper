@@ -6,7 +6,7 @@ import html as html_mod
 
 from app.models.export_models import ExportRequest, InputHierarchyNode
 from app.services.branch_config import get_branch_color
-from app.services.export_scope import ONTOLOGY_ROW_STATUS
+from app.services.export_scope import ONTOLOGY_ROW_STATUS, SKIPPED
 from app.services.folio_service import OntologyUnavailableError, build_entity_graph
 from app.services.script_json import json_for_script
 
@@ -15,7 +15,7 @@ def _html_escape(s: str) -> str:
     return html_mod.escape(s, quote=True)
 
 
-def _build_input_tree_json(nodes: list[InputHierarchyNode]) -> list[dict]:
+def _build_input_tree_json(nodes: list[InputHierarchyNode], skipped: set[int]) -> list[dict]:
     """Convert InputHierarchyNode list to JSON-serializable dicts."""
     result = []
     for node in nodes:
@@ -23,7 +23,8 @@ def _build_input_tree_json(nodes: list[InputHierarchyNode]) -> list[dict]:
             "label": node.label,
             "depth": node.depth,
             "item_index": node.item_index,
-            "children": _build_input_tree_json(node.children),
+            "skipped": node.item_index in skipped,
+            "children": _build_input_tree_json(node.children, skipped),
         })
     return result
 
@@ -88,7 +89,8 @@ def generate_interactive_html(request: ExportRequest) -> str:
         update={"rows": [r for r in request.rows if r.status != ONTOLOGY_ROW_STATUS]}
     )
     input_nodes = request.input_hierarchy or []
-    input_data = _build_input_tree_json(input_nodes)
+    skipped = {row.item_index for row in request.rows if row.status == SKIPPED}
+    input_data = _build_input_tree_json(input_nodes, skipped)
     mapping_data = _build_mapping_data(request)
 
     # Concept metadata for detail panel
@@ -289,6 +291,8 @@ def generate_interactive_html(request: ExportRequest) -> str:
   }}
   .int-badge {{
     margin-left: auto;
+    flex-shrink: 0;
+    white-space: nowrap;
     font-size: 10px;
     font-weight: 500;
     background: #bfdbfe;
@@ -490,6 +494,13 @@ def generate_interactive_html(request: ExportRequest) -> str:
       label.style.textOverflow = 'ellipsis';
       label.style.whiteSpace = 'nowrap';
       el.appendChild(label);
+
+      if (node.skipped) {{
+        var skipped = document.createElement('span');
+        skipped.className = 'skipped-item';
+        skipped.textContent = 'Skipped';
+        el.appendChild(skipped);
+      }}
 
       if (isLeaf) {{
         var concepts = mappingData[String(node.item_index)] || [];

@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 # Marks full-ontology rows that no input row produced.
 ONTOLOGY_ROW_STATUS = "ontology"
+# The status of an item that the user skipped. Its selections stay in the export.
+SKIPPED = "skipped"
 
 
 def _extract_iri_hash(iri: str) -> str:

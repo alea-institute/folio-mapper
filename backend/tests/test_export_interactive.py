@@ -132,6 +132,13 @@ def test_the_keyboard_reaches_and_presses_each_row():
     assert html.count("setAttribute('aria-label', 'Show or hide ") == 2
 
 
+def test_the_input_side_marks_a_skipped_item():
+    html = generate_interactive_html(_make_request(rows=[_make_row(), _make_row(item_index=1, status="skipped")]))
+    data = html.split('id="interactive-input-data" type="application/json">')[1].split("</script>")[0]
+    parent = json.loads(data)[0]
+    assert [n["skipped"] for n in (parent, *parent["children"])] == [False, False, True]
+
+
 def test_input_items_with_data_attributes():
     """Input data contains item_index for leaf nodes."""
     req = _make_request()
