@@ -38,7 +38,7 @@ def _build_mapping_data(request: ExportRequest) -> dict[str, list[dict]]:
                 "iri_hash": concept.iri_hash,
                 "label": concept.label,
                 "branch": concept.branch,
-                "score": concept.score,
+                "score": concept.score if request.options.include_confidence else None,
                 "branch_color": get_branch_color(concept.branch),
                 "definition": concept.definition or "",
                 "alternative_labels": concept.alternative_labels,
@@ -101,7 +101,7 @@ def generate_interactive_html(request: ExportRequest) -> str:
                     "iri_hash": concept.iri_hash,
                     "branch": concept.branch,
                     "branch_color": get_branch_color(concept.branch),
-                    "score": concept.score,
+                    "score": concept.score if request.options.include_confidence else None,
                     "definition": concept.definition or "",
                     "alternative_labels": concept.alternative_labels,
                     "examples": concept.examples,
@@ -597,11 +597,13 @@ def generate_interactive_html(request: ExportRequest) -> str:
       lbl.style.whiteSpace = 'nowrap';
       el.appendChild(lbl);
 
-      var score = document.createElement('span');
-      score.className = 'int-concept-score';
-      score.textContent = Math.round(node.concept.score) + '%';
-      score.style.flexShrink = '0';
-      el.appendChild(score);
+      if (node.concept.score !== null) {{
+        var score = document.createElement('span');
+        score.className = 'int-concept-score';
+        score.textContent = Math.round(node.concept.score) + '%';
+        score.style.flexShrink = '0';
+        el.appendChild(score);
+      }}
 
       (function(iri) {{
         el.onclick = function(e) {{
@@ -746,8 +748,10 @@ def generate_interactive_html(request: ExportRequest) -> str:
       + '<div class="int-detail-value" style="display:flex;align-items:center;gap:6px">'
       + '<span class="int-branch-dot" style="background:' + (c.branch_color || '#6b7280') + '"></span>'
       + escapeHtml(c.branch) + '</div></div>';
-    html += '<div class="int-detail-field"><div class="int-detail-label">Confidence</div>'
-      + '<div class="int-detail-value">' + Math.round(c.score) + '%</div></div>';
+    if (c.score !== null) {{
+      html += '<div class="int-detail-field"><div class="int-detail-label">Confidence</div>'
+        + '<div class="int-detail-value">' + Math.round(c.score) + '%</div></div>';
+    }}
 
     container.innerHTML = html;
     renderGraphInline();

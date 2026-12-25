@@ -73,11 +73,16 @@ def _render_tree_node_html(node: dict, depth: int = 0) -> str:
     parts: list[str] = []
 
     if concept:
-        score = concept.get("score", 0)
-        color = _confidence_color(score)
         iri_hash = _html_escape(concept["iri_hash"])
         label = _html_escape(node["label"])
-        score_str = str(round(score, 1))
+        badge = ""
+        # No score means that the user left confidence out of the export.
+        if "score" in concept:
+            color = _confidence_color(concept["score"])
+            badge = (
+                f'<span class="conf-badge" style="background:{color}28;color:{color};border-color:{color}70">'
+                f'{round(concept["score"], 1)}</span>'
+            )
 
         if has_children:
             parts.append(
@@ -85,7 +90,7 @@ def _render_tree_node_html(node: dict, depth: int = 0) -> str:
                 f'<summary class="tree-node tree-candidate" data-iri="{iri_hash}">'
                 f'<span class="tree-toggle">&#9660;</span>'
                 f'<span class="tree-label">{label}</span>'
-                f'<span class="conf-badge" style="background:{color}28;color:{color};border-color:{color}70">{score_str}</span>'
+                f'{badge}'
                 f'</summary>'
             )
             for child in children:
@@ -96,7 +101,7 @@ def _render_tree_node_html(node: dict, depth: int = 0) -> str:
                 f'<div class="tree-node tree-leaf" style="margin-left:{indent}px" data-iri="{iri_hash}">'
                 f'<span class="tree-dot">&#9679;</span>'
                 f'<span class="tree-label">{label}</span>'
-                f'<span class="conf-badge" style="background:{color}28;color:{color};border-color:{color}70">{score_str}</span>'
+                f'{badge}'
                 f'</div>'
             )
     else:

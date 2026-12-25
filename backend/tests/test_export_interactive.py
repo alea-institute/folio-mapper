@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from app.models.export_models import (
     ExportConcept,
     ExportOptions,
@@ -10,6 +12,7 @@ from app.models.export_models import (
     InputHierarchyNode,
 )
 from app.services.export_interactive_html import generate_interactive_html
+from app.services.export_service import generate_html
 
 
 def _make_concept(**overrides) -> ExportConcept:
@@ -210,3 +213,13 @@ def test_concept_metadata_includes_all_fields():
     assert "Penal Law" in html
     assert "Murder" in html
     assert "Theft" in html
+
+
+@pytest.mark.parametrize("chosen", [True, False])
+def test_html_follows_the_confidence_option(chosen):
+    request = _make_request(
+        rows=[_make_row(selected_concepts=[_make_concept(score=87.3)])],
+        options=_make_options(include_confidence=chosen, include_tree_section=True),
+    )
+    # The report holds the interactive view, the tree, and the table.
+    assert ("87.3" in generate_html(request).decode("utf-8")) is chosen

@@ -410,6 +410,11 @@ def _build_branches_data(request: ExportRequest) -> list[dict]:
             if existing is None or d.get("score", 0) > existing.get("score", 0):
                 branch_seen.setdefault(concept.branch, {})[h] = d
 
+    if not request.options.include_confidence:
+        for concepts in branch_seen.values():
+            for d in concepts.values():
+                del d["score"]
+
     sorted_names = sort_branches(
         list(branch_seen.keys()),
         mode=request.options.branch_sort_mode,
