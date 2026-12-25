@@ -913,6 +913,7 @@ export function App() {
               onSubmitWithToken={suggestionSubmit.handleSubmitWithToken}
               submissionResult={suggestionSubmit.submissionResult}
               submissionError={suggestionSubmit.submissionError}
+              pasteNotice={suggestionSubmit.pasteNotice}
               isSubmitting={suggestionSubmit.isSubmitting}
               onClose={() => suggestionSubmit.setShowSubmissionModal(false)}
             />

@@ -8,6 +8,8 @@ interface SubmissionModalProps {
   onSubmitWithToken: (pat: string) => Promise<void>;
   submissionResult: { url: string; number: number } | null;
   submissionError: string | null;
+  /** Set when the issue text did not fit in the link that was opened. */
+  pasteNotice: string | null;
   isSubmitting: boolean;
   onClose: () => void;
 }
@@ -19,6 +21,7 @@ export function SubmissionModal({
   onSubmitWithToken,
   submissionResult,
   submissionError,
+  pasteNotice,
   isSubmitting,
   onClose,
 }: SubmissionModalProps) {
@@ -134,6 +137,9 @@ export function SubmissionModal({
                 >
                   Copy & Open GitHub
                 </button>
+                <div role="status">
+                  {pasteNotice && <p className="mt-2 text-xs text-amber-800">{pasteNotice}</p>}
+                </div>
               </div>
 
               {/* Token option */}
