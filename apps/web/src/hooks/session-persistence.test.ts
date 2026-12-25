@@ -270,6 +270,49 @@ describe('resuming', () => {
     expect(notes).not.toContain('oldest work');
   });
 
+  /** Fill the list with a last session, and open a tab that resumes a copy of it. */
+  async function copyOfLastInFullList() {
+    for (const text of ['one', 'two', 'three', 'four']) {
+      await saveSession(text);
+      vi.advanceTimersByTime(1000);
+    }
+    const original = await saveSession('last');
+    vi.advanceTimersByTime(1000);
+    const copy = await openTab();
+    expect(copy.input.getState().textInput).toBe('last');
+    expect(registry()).toHaveLength(5);
+    return { original, copy };
+  }
+
+  it('keeps the last session in a full list once its copy holds other text', async () => {
+    const { original, copy } = await copyOfLastInFullList();
+    copy.input.getState().setTextInput('other work');
+    copy.mapping.getState().startMapping(response(2), 2);
+    saveInterval();
+    const reloaded = await openTab(original.session);
+    expect(reloaded.input.getState().textInput).toBe('last');
+    expect(reloaded.mapping.getState().mappingResponse?.items).toHaveLength(1);
+    expect(registry()).toHaveLength(5);
+  });
+
+  it('shows the same work when the original of a copy reloads with a full list', async () => {
+    const { original, copy } = await copyOfLastInFullList();
+    expect((await openTab(original.session)).input.getState().textInput).toBe('last');
+    expect((await openTab(copy.session)).input.getState().textInput).toBe('last');
+  });
+
+  it('does not bring back a session the user started over', async () => {
+    const original = await saveSession('last');
+    vi.advanceTimersByTime(1000);
+    const copy = await openTab();
+    act(() => original.hook.current.handleStartFresh());
+    copy.input.getState().setTextInput('other work');
+    copy.mapping.getState().setNote(0, 'x');
+    saveInterval();
+    expect((await openTab(original.session)).input.getState().textInput).toBe('');
+    expect(registry()).toHaveLength(1);
+  });
+
   it('opens the last session when storage has no room for a second copy', async () => {
     const tab = await saveSession('x'.repeat(2000));
     tab.unmount();

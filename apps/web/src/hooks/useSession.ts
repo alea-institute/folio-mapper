@@ -12,7 +12,9 @@ import {
   inputKeyFor,
 } from '../store/tab-identity';
 import { deleteFromRegistry, readRegistry, upsertRegistry } from '../store/session-registry';
-import { flushSessionStorage } from '../store/session-storage';
+import type { SessionRecord } from '../store/session-registry';
+import { discardUnsavedChanges, flushSessionStorage } from '../store/session-storage';
+import { claimSession } from '../store/session-claim';
 
 const PLACEHOLDER_KEYS = [mappingKeyFor(PLACEHOLDER_TAB_ID), inputKeyFor(PLACEHOLDER_TAB_ID)];
 
@@ -21,6 +23,36 @@ function setActiveSession(tabId: string): void {
   sessionStorage.setItem('folio-tab-id', tabId);
   useMappingStore.persist.setOptions({ name: mappingKeyFor(tabId) });
   useInputStore.persist.setOptions({ name: inputKeyFor(tabId) });
+  void claimSession(tabId);
+}
+
+/** Record that `newTabId` starts as a copy of `source`, which `dropped` says is gone. */
+function registerCopy(source: SessionRecord, newTabId: string, dropped = false): void {
+  upsertRegistry({
+    ...source,
+    tabId: newTabId,
+    updatedAt: new Date().toISOString(),
+    copiedFrom: { tabId: source.tabId, updatedAt: source.updatedAt, ...(dropped && { dropped }) },
+  });
+}
+
+/**
+ * Give this tab its own copy of a session that another open tab already holds.
+ *
+ * The other tab keeps its data, so this never moves it, unlike a resume.
+ */
+function leaveSharedSession(tabId: string): void {
+  const source = readRegistry().find((r) => r.tabId === tabId);
+  const newTabId = createTabId();
+  // Changes made before this tab knew would overwrite the other tab's session.
+  // They stay in the stores, so the save below writes them to the copy.
+  discardUnsavedChanges();
+  setActiveSession(newTabId);
+  if (source) registerCopy(source, newTabId);
+  // An empty update makes both stores save under the new keys.
+  useMappingStore.setState({});
+  useInputStore.setState({});
+  flushSessionStorage();
 }
 
 /**
@@ -47,8 +79,11 @@ function claimIdentity(): void {
   useInputStore.setState({});
 }
 
-/** Copy session data, or move it when the browser has no room for two copies. */
-function copySessionData(srcTabId: string, destTabId: string): void {
+/**
+ * Copy session data, or move it when the browser has no room for two copies.
+ * Returns true if it moved.
+ */
+function copySessionData(srcTabId: string, destTabId: string): boolean {
   const pairs = [mappingKeyFor, inputKeyFor].map((keyFor) => ({
     src: keyFor(srcTabId),
     dest: keyFor(destTabId),
@@ -60,10 +95,12 @@ function copySessionData(srcTabId: string, destTabId: string): void {
     });
   try {
     write();
+    return false;
   } catch {
     pairs.forEach(({ dest }) => localStorage.removeItem(dest));
     deleteFromRegistry(srcTabId);
     write();
+    return true;
   }
 }
 
@@ -81,7 +118,7 @@ function adoptSession(srcTabId: string): void {
 
   const source = readRegistry().find((r) => r.tabId === srcTabId);
   const newTabId = createTabId();
-  copySessionData(srcTabId, newTabId);
+  const moved = copySessionData(srcTabId, newTabId);
 
   // Clear any pre-resolve placeholder sink left from the D-07 fallback path.
   PLACEHOLDER_KEYS.forEach((key) => localStorage.removeItem(key));
@@ -93,14 +130,22 @@ function adoptSession(srcTabId: string): void {
   }
   if (localStorage.getItem(inputKeyFor(newTabId)) === null) useInputStore.getState().reset();
   // After the resets above, which would otherwise mark the copy as other work.
-  if (source) {
-    upsertRegistry({
-      ...source,
-      tabId: newTabId,
-      updatedAt: new Date().toISOString(),
-      copiedFrom: { tabId: srcTabId, updatedAt: source.updatedAt },
-    });
-  }
+  if (source) registerCopy(source, newTabId, moved);
+  void Promise.all([
+    useMappingStore.persist.rehydrate(),
+    useInputStore.persist.rehydrate(),
+  ]);
+}
+
+/**
+ * Fill a reloaded tab whose session was dropped to free space while the tab was
+ * open. The copy that replaced it holds the same work.
+ */
+function reopenDroppedSession(tabId: string): void {
+  if (localStorage.getItem(mappingKeyFor(tabId)) !== null) return;
+  const copy = readRegistry().find((r) => r.copiedFrom?.dropped && r.copiedFrom.tabId === tabId);
+  if (!copy) return;
+  registerCopy(copy, tabId, copySessionData(copy.tabId, tabId));
   void Promise.all([
     useMappingStore.persist.rehydrate(),
     useInputStore.persist.rehydrate(),
@@ -207,8 +252,17 @@ export function useSession() {
     if (!rehydrated || checkedRef.current) return;
     checkedRef.current = true;
 
-    if (tabIdentity.isNewTab) return;    // D-01: fresh ?new=1 tab, already clean
-    if (tabIdentity.hasIdentity) return; // D-08: refreshed tab, already hydrated from own keys
+    // D-01: a fresh ?new=1 tab is already clean. D-08: a refreshed tab has already
+    // hydrated from its own keys. Either way the identity is known.
+    if (tabIdentity.isNewTab || tabIdentity.hasIdentity) {
+      const { tabId } = tabIdentity;
+      reopenDroppedSession(tabId);
+      void claimSession(tabId).then((claimed) => {
+        // The user may have resumed another session in the meantime.
+        if (!claimed && activeTabId() === tabId) leaveSharedSession(tabId);
+      });
+      return;
+    }
 
     // D-07: No identity — auto-resume most-recently-modified session.
     // Work under the shared placeholder keys has already loaded into this tab, so
