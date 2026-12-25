@@ -287,6 +287,9 @@ def generate_rdf_turtle(request: ExportRequest) -> bytes:
         "",
     ]
     for row in request.rows:
+        if row.status == SKIPPED and not row.selected_concepts:
+            # No concept carries this item, so a node without a name does.
+            lines += [f'[] folio-mapper:skippedSubject "{_escape_turtle(row.source_text)}" .', ""]
         for concept in row.selected_concepts:
             props: list[str] = []
             props.append(f'    rdfs:label "{_escape_turtle(concept.label)}"')
@@ -337,6 +340,8 @@ def generate_json_ld(request: ExportRequest) -> bytes:
         context["folio-mapper"] = "https://folio.openlegalstandard.org/mapper/"
     doc = {"@context": context, "@graph": []}
     for row in request.rows:
+        if row.status == SKIPPED and not row.selected_concepts:
+            doc["@graph"].append({"folio-mapper:skippedSubject": row.source_text})
         for concept in row.selected_concepts:
             node: dict = {
                 "@id": f"folio:{concept.iri_hash}",

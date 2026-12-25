@@ -16,7 +16,8 @@ A skipped item keeps the concepts that the app selected, and every export contai
 1. CSV, Excel, Markdown, and the report's table get a "Status" column. It comes last, so the other columns keep their places.
 2. The HTML report shows "Skipped" beside the item, and beside a concept that only skipped items hold.
 3. Turtle and JSON-LD add `folio-mapper:skippedSubject` with the item's text. The text matters, because several items can share a concept.
-4. Nothing is removed, and items without concepts stay out of Turtle and JSON-LD, as before.
+4. A skipped item without concepts gets a node without a name in Turtle and JSON-LD, so all seven formats name the same skipped items. Other items without concepts stay out of these two, as before.
+5. Nothing is removed.
 
 ## Verification
 

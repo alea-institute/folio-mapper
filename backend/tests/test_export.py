@@ -1121,8 +1121,10 @@ def test_every_format_names_the_skipped_items():
     turtle = generate_rdf_turtle(req).decode("utf-8")
     assert turtle.count('folio-mapper:skippedSubject "Tax"') == 2
     assert 'skippedSubject "DUI"' not in turtle
+    # Nothing was selected for this item, so no concept can carry it.
+    assert '[] folio-mapper:skippedSubject "Other" .' in turtle
     graph = json.loads(generate_json_ld(req))
-    assert [n.get("folio-mapper:skippedSubject") for n in graph["@graph"]] == [None, "Tax", "Tax"]
+    assert [n.get("folio-mapper:skippedSubject") for n in graph["@graph"]] == [None, "Tax", "Tax", "Other"]
     assert "folio-mapper" in graph["@context"]
 
     page = generate_html(req).decode("utf-8")
