@@ -235,6 +235,7 @@ export function useMapping() {
     [appendMappingItems, setBatchLoading, cancelBatchLoading],
   );
 
+  /** Returns whether the search was answered, also when it found nothing. */
   const loadMandatoryFallback = useCallback(
     async (
       itemIndex: number,
@@ -248,7 +249,7 @@ export function useMapping() {
         .filter(([name, state]) => state === 'mandatory' && !existingBranchNames.includes(name))
         .map(([name]) => name);
 
-      if (mandatoryWithNoCandidates.length === 0) return;
+      if (mandatoryWithNoCandidates.length === 0) return true;
 
       try {
         const response = await fetchMandatoryFallback(
@@ -258,8 +259,10 @@ export function useMapping() {
           llmConfig,
         );
         mergeFallbackResults(response.item_index, response.fallback_results);
+        return true;
       } catch {
         // Non-fatal: silently fail if backend/LLM unavailable
+        return false;
       }
     },
     [mergeFallbackResults],
