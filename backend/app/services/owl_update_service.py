@@ -193,19 +193,19 @@ def _count_branches(folio: object) -> int:
 
 def download_folio(branch: str) -> FOLIO:
     """Download the ontology and save it, so that the next start loads it too."""
-    from folio import FOLIO
+    from app.services.folio_search import SearchableFOLIO
 
-    owl = FOLIO.load_owl(github_repo_branch=branch, use_cache=False)
-    previous = FOLIO.load_cache(github_repo_branch=branch)
-    FOLIO.save_cache(owl, github_repo_branch=branch)
+    owl = SearchableFOLIO.load_owl(github_repo_branch=branch, use_cache=False)
+    previous = SearchableFOLIO.load_cache(github_repo_branch=branch)
+    SearchableFOLIO.save_cache(owl, github_repo_branch=branch)
     try:
-        folio = FOLIO(github_repo_branch=branch)
+        folio = SearchableFOLIO(github_repo_branch=branch)
         if not folio.classes:
             raise ValueError("The downloaded ontology has no concepts")
         return folio
     except Exception:
         if previous:
-            FOLIO.save_cache(previous, github_repo_branch=branch)
+            SearchableFOLIO.save_cache(previous, github_repo_branch=branch)
         raise
 
 

@@ -155,12 +155,9 @@ def test_apply_update_swaps_folio_instance():
     fake_commits_response.__enter__ = lambda s: s
     fake_commits_response.__exit__ = MagicMock(return_value=False)
 
-    # Patch the FOLIO class where it's imported inside _apply_update
-    mock_folio_module = MagicMock()
-    mock_folio_module.FOLIO.return_value = mock_folio
-
     with (
-        patch.dict("sys.modules", {"folio": mock_folio_module}),
+        # Patch the class where it's imported inside _apply_update
+        patch("app.services.folio_search.SearchableFOLIO", return_value=mock_folio),
         patch("app.services.folio_service.reload_folio") as mock_reload,
         patch("urllib.request.urlopen", return_value=fake_commits_response),
     ):
