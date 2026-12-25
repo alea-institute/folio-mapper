@@ -479,13 +479,13 @@ export function App() {
   };
 
   // A reload drops the uploaded file, so only a paste can be read again after one.
-  const canChooseColumn = parseResult?.source_filename
+  const canReadAgain = parseResult?.source_filename
     ? selectedFile?.name === parseResult.source_filename
     : !!textInput.trim();
 
   const handleChooseColumn = async (column: number) => {
     if (parseResult?.source_filename) {
-      if (selectedFile) await upload(selectedFile, column);
+      if (selectedFile) await upload(selectedFile, column, parseResult.sheet);
       return;
     }
     setLoading(true);
@@ -1196,7 +1196,12 @@ export function App() {
             onContinue={handleContinue}
             onTreatAsFlat={treatAsFlatList}
             onIncludeHeaderRow={includeHeaderRow}
-            onChooseColumn={canChooseColumn ? handleChooseColumn : undefined}
+            onChooseColumn={canReadAgain ? handleChooseColumn : undefined}
+            onChooseSheet={
+              canReadAgain && selectedFile
+                ? (sheet) => void upload(selectedFile, undefined, sheet)
+                : undefined
+            }
             isLoading={isLoading}
             error={error}
             existingReview={existingReview}

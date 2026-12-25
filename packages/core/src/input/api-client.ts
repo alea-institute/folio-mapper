@@ -3,10 +3,11 @@ import { baseHeaders, localTokenHeader } from '../auth';
 
 const BASE_URL = '/api/parse';
 
-export async function parseFile(file: File, column?: number): Promise<ParseResult> {
+export async function parseFile(file: File, column?: number, sheet?: string | null): Promise<ParseResult> {
   const formData = new FormData();
   formData.append('file', file);
   if (column !== undefined) formData.append('column', String(column));
+  if (sheet) formData.append('sheet', sheet);
 
   const res = await fetch(`${BASE_URL}/file`, {
     method: 'POST',

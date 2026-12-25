@@ -372,6 +372,8 @@ def test_parse_at_tabular_dimension_limits(extension, monkeypatch):
         "raw_preview": preview,
         "columns": ["Topic", "Code"],
         "label_column": 0,
+        "sheets": None,
+        "sheet": None,
     }
 
 
@@ -557,3 +559,29 @@ def test_blank_rows_past_the_last_excel_row_are_rejected_in_time(tmp_path):
 def test_blank_csv_lines_past_the_last_excel_row_are_rejected():
     with pytest.raises(ValueError, match=r"too many rows \(1,048,577\)"):
         parse_file(b"Contracts" + b"\n" * 1_048_578, "areas.csv")
+
+
+def test_the_user_can_pick_another_sheet_of_a_workbook():
+    """People often save a workbook with its cover sheet open."""
+    workbook = Workbook()
+    workbook.active.title = "Read me"
+    workbook.active.append(["Please review the second sheet."])
+    practices = workbook.create_sheet("Practices")
+    for row in (["Code", "Practice"], ["B1", "Bankruptcy"], ["T1", "Tax Law"]):
+        practices.append(row)
+    workbook.create_sheet("Blank")
+    workbook.create_sheet("Old").sheet_state = "hidden"
+    with BytesIO() as buffer:
+        workbook.save(buffer)
+        content = buffer.getvalue()
+
+    opened = parse_file(content, "list.xlsx")
+    assert (opened.sheets, opened.sheet) == (["Read me", "Practices", "Blank"], "Read me")
+    chosen = parse_file(content, "list.xlsx", sheet="Practices")
+    assert ([item.text for item in chosen.items], chosen.sheet) == (["Bankruptcy", "Tax Law"], "Practices")
+    codes = parse_file(content, "list.xlsx", column=0, sheet="Practices")
+    assert [item.text for item in codes.items] == ["B1", "T1"]
+    with pytest.raises(ValueError, match="The sheet “Blank” has no items."):
+        parse_file(content, "list.xlsx", sheet="Blank")
+    with pytest.raises(ValueError, match="This workbook has no sheet “Old”."):
+        parse_file(content, "list.xlsx", sheet="Old")

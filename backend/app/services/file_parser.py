@@ -10,7 +10,7 @@ from pathlib import Path
 from zipfile import BadZipFile
 from zlib import error as ZlibError
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.chartsheet import Chartsheet
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
@@ -181,6 +181,10 @@ class _ActiveChartsheetError(ValueError):
     """The workbook opened on a chartsheet."""
 
 
+class _MissingSheetError(ValueError):
+    """The workbook has no visible worksheet of the requested name."""
+
+
 def _filled_width(row: Sequence[object]) -> int:
     """Count the columns up to a row's last filled cell."""
     for index in range(len(row) - 1, -1, -1):
@@ -328,15 +332,24 @@ def _read_csv(content: bytes, delimiter: str = ",") -> list[list[str]]:
         raise ValueError(f"Invalid {file_type}{location}: {exc}.") from exc
 
 
-def _read_excel(content: bytes) -> list[list[str]]:
-    """Read rows from the active worksheet of an Excel file."""
+def _visible_sheets(workbook: Workbook) -> list[str]:
+    return [sheet.title for sheet in workbook.worksheets if sheet.sheet_state == "visible"]
+
+
+def _read_excel(content: bytes, sheet_name: str | None = None) -> tuple[list[list[str]], list[str], str | None]:
+    """Read rows from one worksheet of an Excel file: the named one, or the open one.
+
+    Also returns the names of the visible worksheets, and the name of the one read.
+    """
     try:
         with io.BytesIO(content) as source, closing(
             load_workbook(filename=source, read_only=True, data_only=True)
         ) as workbook:
-            sheet = workbook.active
+            if sheet_name is not None and sheet_name not in _visible_sheets(workbook):
+                raise _MissingSheetError(f"This workbook has no sheet “{sheet_name}”.")
+            sheet = workbook.active if sheet_name is None else workbook[sheet_name]
             if sheet is None:
-                return []
+                return [], [], None
             if isinstance(sheet, Chartsheet):
                 raise _ActiveChartsheetError(
                     "The active Excel tab is a chart sheet. Activate a worksheet, "
@@ -346,8 +359,8 @@ def _read_excel(content: bytes) -> list[list[str]]:
             sheet.reset_dimensions()
             rows = _collect_rows(sheet.iter_rows(values_only=True))
             width = max((len(row) for row in rows), default=0)
-            return [row + [""] * (width - len(row)) for row in rows]
-    except (_DimensionError, _ActiveChartsheetError):
+            return [row + [""] * (width - len(row)) for row in rows], _visible_sheets(workbook), sheet.title
+    except (_DimensionError, _ActiveChartsheetError, _MissingSheetError):
         raise
     except (
         BadZipFile,
@@ -370,10 +383,13 @@ def _read_text(content: bytes) -> list[list[str]]:
     return [[line] for line in _decode_text(content).splitlines() if line.strip()]
 
 
-def parse_file(content: bytes, filename: str, column: int | None = None) -> ParseResult:
+def parse_file(
+    content: bytes, filename: str, column: int | None = None, sheet: str | None = None
+) -> ParseResult:
     """Dispatch file parsing based on extension.
 
-    A chosen column holds the items instead of the one the parser would pick.
+    A chosen column holds the items instead of the one the parser would pick. A chosen
+    sheet of a workbook replaces the one that was open when the user saved it.
     """
     ext = Path(filename).suffix.lower()
 
@@ -387,8 +403,14 @@ def parse_file(content: bytes, filename: str, column: int | None = None) -> Pars
         raise ValueError(f"File too large. Maximum size is {MAX_FILE_SIZE // (1024*1024)}MB.")
 
     if ext == ".xlsx":
-        rows = _read_excel(content)
-    elif ext == ".csv":
+        rows, sheets, used = _read_excel(content, sheet)
+        result = parse_tabular(rows, filename=filename, column=column)
+        if sheet is not None and not result.items:
+            raise ValueError(f"The sheet “{sheet}” has no items.")
+        if len(sheets) > 1:
+            result.sheets, result.sheet = sheets, used
+        return result
+    if ext == ".csv":
         rows = _read_csv(content, delimiter=",")
     elif ext == ".tsv":
         rows = _read_csv(content, delimiter="\t")

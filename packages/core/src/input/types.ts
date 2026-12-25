@@ -24,6 +24,10 @@ export interface ParseResult {
   columns?: string[] | null;
   /** The column that holds the items. Null when every column does. */
   label_column?: number | null;
+  /** Sheet names, set when a workbook shows several sheets. */
+  sheets?: string[] | null;
+  /** The sheet that the items come from. */
+  sheet?: string | null;
 }
 
 export type Screen = 'input' | 'confirming' | 'mapping';

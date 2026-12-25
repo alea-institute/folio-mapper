@@ -24,7 +24,10 @@ def _no_items_message(filename: str) -> str:
 @router.post("/file", response_model=ParseResult)
 @limiter.limit("10/minute")
 async def upload_file(
-    request: Request, file: UploadFile, column: int | None = Form(default=None, ge=0)
+    request: Request,
+    file: UploadFile,
+    column: int | None = Form(default=None, ge=0),
+    sheet: str | None = Form(default=None),
 ) -> ParseResult:
     if not file.filename:
         raise HTTPException(status_code=400, detail="No filename provided")
@@ -47,7 +50,7 @@ async def upload_file(
 
         content = b"".join(chunks)
         # Parsing a large file takes seconds, so it must not hold up other requests.
-        result = await asyncio.to_thread(parse_file, content, file.filename, column)
+        result = await asyncio.to_thread(parse_file, content, file.filename, column, sheet)
         if not result.items:
             raise ValueError(_no_items_message(file.filename))
         return result

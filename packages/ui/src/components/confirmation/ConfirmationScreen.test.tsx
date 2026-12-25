@@ -197,4 +197,26 @@ describe('ConfirmationScreen', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('no items in column 3');
     });
   });
+
+  describe('sheets of a workbook', () => {
+    const noop = () => {};
+    const actions = { onEdit: noop, onContinue: noop, onTreatAsFlat: noop };
+    const book = { ...flatResult, sheets: ['Read me', 'Practices'], sheet: 'Read me' };
+
+    it('offers each sheet as a button and reads the chosen one', () => {
+      const onChooseSheet = vi.fn();
+      render(<ConfirmationScreen result={book} {...actions} onChooseSheet={onChooseSheet} />);
+      expect(screen.getByRole('button', { name: 'Read me' })).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(screen.getByRole('button', { name: 'Read me' }));
+      expect(onChooseSheet).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Practices' }));
+      expect(onChooseSheet).toHaveBeenCalledWith('Practices');
+    });
+
+    it('explains why the choice is locked once the file is gone', () => {
+      render(<ConfirmationScreen result={book} {...actions} />);
+      expect(screen.getByRole('button', { name: 'Practices' })).toBeDisabled();
+      expect(screen.getByText(/load the file again/)).toBeInTheDocument();
+    });
+  });
 });
