@@ -1100,6 +1100,19 @@ def test_markdown_cells_survive_a_round_trip():
     assert "line one<br>line two" in result.raw_preview[1]
 
 
+@pytest.mark.parametrize("backslashes", [0, 1, 2, 3])
+def test_backslashes_before_a_pipe_do_not_split_the_markdown_cell(backslashes):
+    from app.services.text_parser import _split_markdown_row
+
+    text = "Lease " + "\\" * backslashes + "| Sublease"
+    lines = generate_markdown(_make_request(rows=[_make_row(source_text=text)])).decode().splitlines()
+    header, _, row = [_split_markdown_row(line) for line in lines if line.startswith("|")]
+
+    assert len(row) == len(header)
+    assert row[0].startswith("Lease ") and row[0].endswith("| Sublease")
+    assert row[1] == "Criminal Law"
+
+
 def test_turtle_escapes_control_characters_and_unusual_hashes():
     concept = _make_concept(iri_hash="-AKi-qd", parent_iri_hash="-Cm9mv", see_also=["-G8i", "RCivilLaw"])
     req = _make_request(rows=[_make_row(source_text='Two\r\n"lines"\tand \\ more', selected_concepts=[concept])])

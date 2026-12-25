@@ -341,7 +341,9 @@ def generate_json_ld(request: ExportRequest) -> bytes:
 
 def _markdown_cell(value: str) -> str:
     """Keep a value inside its table cell."""
-    return re.sub(r"\r\n|\r|\n", "<br>", value.replace("|", "\\|"))
+    # Double the backslashes before a pipe, or they would cancel the pipe's own escape.
+    escaped = re.sub(r"(\\*)\|", lambda match: match[1] * 2 + "\\|", value)
+    return re.sub(r"\r\n|\r|\n", "<br>", escaped)
 
 
 def generate_markdown(request: ExportRequest) -> bytes:
