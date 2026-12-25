@@ -191,14 +191,17 @@ def _count_branches(folio: object) -> int:
         return 0
 
 
-def _download_folio(branch: str) -> FOLIO:
+def download_folio(branch: str) -> FOLIO:
     """Download the ontology and save it, so that the next start loads it too."""
     from app.services.folio_search import SearchableFOLIO
 
     owl = SearchableFOLIO.load_owl(github_repo_branch=branch, use_cache=False)
-    previous = SearchableFOLIO.load_cache(github_repo_branch=branch)
-    SearchableFOLIO.save_cache(owl, github_repo_branch=branch)
     try:
+        previous = SearchableFOLIO.load_cache(github_repo_branch=branch)
+    except UnicodeDecodeError:  # cut off inside a character, so there is nothing to keep
+        previous = None
+    try:
+        SearchableFOLIO.save_cache(owl, github_repo_branch=branch)
         folio = SearchableFOLIO(github_repo_branch=branch)
         if not folio.classes:
             raise ValueError("The downloaded ontology has no concepts")
@@ -217,7 +220,7 @@ def _apply_update() -> None:
     branch = _branch()
 
     try:
-        new_folio = _download_folio(branch)
+        new_folio = download_folio(branch)
         _concept_count = len(new_folio.classes)
         _label_count = sum(1 + len(c.alternative_labels or []) for c in new_folio.classes)
         _branch_count = _count_branches(new_folio)

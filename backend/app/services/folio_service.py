@@ -224,7 +224,7 @@ def get_folio() -> FOLIO:
         _folio_error = None
         try:
             logger.info("Loading FOLIO ontology from GitHub...")
-            _folio_instance = SearchableFOLIO(github_repo_branch="main")
+            _folio_instance = _load_folio()
             _init_branch_roots()
             logger.info("FOLIO ontology loaded: %d classes", len(_folio_instance.classes))
             return _folio_instance
@@ -234,6 +234,23 @@ def get_folio() -> FOLIO:
             raise OntologyUnavailableError(str(e)) from e
         finally:
             _folio_loading = False
+
+
+def _load_folio() -> FOLIO:
+    """Load the ontology, and replace a cached file that does not load."""
+    try:
+        return SearchableFOLIO(github_repo_branch="main")
+    except Exception as e:
+        # A file cut off inside a character cannot even be read, so it is damaged too.
+        if not isinstance(e, UnicodeDecodeError) and not FOLIO.load_cache(
+            github_repo_branch="main"
+        ):
+            raise
+        # The library rewrites the file at each start, so a start that ends early cuts it off.
+        logger.warning("The cached ontology does not load, downloading it again: %s", e)
+        from app.services.owl_update_service import download_folio
+
+        return download_folio("main")
 
 
 def get_folio_status() -> FolioStatus:
