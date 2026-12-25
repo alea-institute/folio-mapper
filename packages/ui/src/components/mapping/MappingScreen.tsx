@@ -385,8 +385,10 @@ export function MappingScreen({
                       if (searchFilterHashes && onClearSearchFilter) onClearSearchFilter();
                     }}
                     placeholder="Search and filter candidates..."
-                    disabled={isSearching}
-                    className={`w-44 rounded border px-2 py-1 text-xs placeholder:text-gray-400 focus:border-blue-400 focus:outline-none disabled:opacity-50 ${
+                    // A disabled element loses the focus, and the next key would then
+                    // trigger a shortcut.
+                    readOnly={isSearching}
+                    className={`w-44 rounded border px-2 py-1 text-xs placeholder:text-gray-400 read-only:opacity-50 focus:border-blue-400 focus:outline-none ${
                       searchFilterHashes ? 'border-blue-400 bg-blue-50 text-blue-800' : 'border-gray-300'
                     }`}
                   />
@@ -403,8 +405,10 @@ export function MappingScreen({
                   ) : (
                     <button
                       type="submit"
-                      disabled={isSearching || !searchQuery.trim()}
-                      className="flex items-center gap-1 rounded border border-blue-300 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-40"
+                      disabled={!searchQuery.trim()}
+                      aria-disabled={isSearching}
+                      aria-label="Search"
+                      className="flex items-center gap-1 rounded border border-blue-300 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-40 aria-disabled:opacity-40"
                     >
                       {isSearching ? (
                         <span className="inline-block h-3 w-3 animate-spin rounded-full border border-blue-300 border-t-blue-600" />

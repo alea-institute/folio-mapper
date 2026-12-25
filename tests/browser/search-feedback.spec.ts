@@ -94,7 +94,7 @@ test('a message does not come back when the user returns to the item', async ({ 
   await expect.poll(() => searches).toBe(2);
   await next.click();
   release();
-  await expect(box(page)).toBeEnabled();
+  await expect(box(page)).toBeEditable();
   await previous.click();
   await expect(status).toHaveText('');
 });
@@ -105,4 +105,29 @@ test('a match below the cutoff of a mandatory branch is shown', async ({ session
   await open(session.page, answer([{ ...group, candidates: [match] }]), { [group.branch]: 'mandatory' });
   await expect(session.page.getByTitle('Clear search filter')).toBeVisible();
   await expect(session.page.getByText(match.label, { exact: true })).toBeVisible();
+});
+
+test('the search keeps the keyboard focus', async ({ session }) => {
+  const { page } = session;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await open(page, async (route) => {
+    await held;
+    await answer([])(route);
+  });
+  const flagged = page.getByRole('button', { name: 'Flagged' });
+  await expect(box(page)).not.toBeEditable();
+  await expect(box(page)).toBeFocused();
+  await page.keyboard.press('r'); // the shortcut that flags the item for review
+  release();
+  await expect(box(page)).toBeEditable();
+  await page.keyboard.type(' order');
+  await expect(box(page)).toHaveValue('custody order');
+  await expect(flagged).toHaveCount(0);
+
+  const button = page.getByRole('button', { name: 'Search', exact: true });
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('FOLIO has no match for “custody order”.')).toBeVisible();
+  await expect(button).toBeFocused();
 });
