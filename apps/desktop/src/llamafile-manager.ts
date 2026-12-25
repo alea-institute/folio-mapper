@@ -11,6 +11,7 @@ const GITHUB_API_RELEASES =
   "https://api.github.com/repos/mozilla-ai/llamafile/releases/latest";
 const READY_POLL_INTERVAL_MS = 1000;
 const READY_TIMEOUT_MS = 120_000;
+const VERSION_CHECK_TIMEOUT_MS = 15_000;
 const MIN_MODEL_SIZE = 100_000_000; // 100MB — any real GGUF is much larger
 
 export type LlamafileState =
@@ -42,6 +43,7 @@ interface LlamafileConfig {
 export class LlamafileManager {
   private process: ChildProcess | null = null;
   private activeRequest: http.ClientRequest | null = null;
+  private stopped = false;
   private port: number;
   private basePath: string;
   private status: LlamafileStatus = { state: "idle" };
@@ -214,6 +216,7 @@ export class LlamafileManager {
    * Designed to be called without awaiting (non-blocking).
    */
   async setup(): Promise<void> {
+    this.stopped = false;
     try {
       this.status = { state: "preparing" };
       this.cleanupTmpFiles();
@@ -242,20 +245,38 @@ export class LlamafileManager {
     }
   }
 
+  /** Update the runtime, or keep the installed one when the update fails. */
   async ensureRuntime(): Promise<void> {
+    const installed = this.installedRuntime();
+    try {
+      await this.updateRuntime(installed);
+    } catch (err) {
+      if (!installed || this.stopped) throw err;
+      log.warn(`[llamafile] No runtime update, keeping ${installed}:`, err);
+      this.status = { state: "preparing", runtimeVersion: installed };
+    }
+  }
+
+  private runtimePath(version: string): string {
+    const suffix = process.platform === "win32" ? ".exe" : "";
+    return path.join(this.basePath, "llamafile", `llamafile-${version}${suffix}`);
+  }
+
+  private installedRuntime(): string | null {
+    try {
+      const versionFile = path.join(this.basePath, "llamafile", "version.json");
+      const { version } = JSON.parse(fs.readFileSync(versionFile, "utf-8")) as VersionInfo;
+      return fs.existsSync(this.runtimePath(version)) ? version : null;
+    } catch {
+      return null; // Not installed, or a damaged file
+    }
+  }
+
+  private async updateRuntime(installed: string | null): Promise<void> {
     const llamafileDir = path.join(this.basePath, "llamafile");
     fs.mkdirSync(llamafileDir, { recursive: true });
 
     const versionFile = path.join(llamafileDir, "version.json");
-    let currentVersion: string | null = null;
-    if (fs.existsSync(versionFile)) {
-      try {
-        const data = JSON.parse(fs.readFileSync(versionFile, "utf-8")) as VersionInfo;
-        currentVersion = data.version;
-      } catch {
-        // Corrupted file, re-download
-      }
-    }
 
     // Fetch latest release info from GitHub
     this.status = { state: "downloading-runtime" };
@@ -267,14 +288,11 @@ export class LlamafileManager {
     };
 
     const latestVersion = releaseInfo.tag_name;
-    const binaryName = process.platform === "win32" ? "llamafile" : "llamafile";
-    const localBinaryName =
-      process.platform === "win32"
-        ? `llamafile-${latestVersion}.exe`
-        : `llamafile-${latestVersion}`;
-    const localBinaryPath = path.join(llamafileDir, localBinaryName);
+    const binaryName = "llamafile";
+    const localBinaryPath = this.runtimePath(latestVersion);
+    const localBinaryName = path.basename(localBinaryPath);
 
-    if (currentVersion === latestVersion && fs.existsSync(localBinaryPath)) {
+    if (installed === latestVersion) {
       log.info(`[llamafile] Runtime ${latestVersion} already present`);
       this.status = {
         ...this.status,
@@ -377,17 +395,12 @@ export class LlamafileManager {
   }
 
   async start(): Promise<void> {
-    const llamafileDir = path.join(this.basePath, "llamafile");
     const modelsDir = path.join(this.basePath, "models");
 
     // Find the runtime binary
-    const versionFile = path.join(llamafileDir, "version.json");
+    const versionFile = path.join(this.basePath, "llamafile", "version.json");
     const { version } = JSON.parse(fs.readFileSync(versionFile, "utf-8")) as VersionInfo;
-    const binaryName =
-      process.platform === "win32"
-        ? `llamafile-${version}.exe`
-        : `llamafile-${version}`;
-    const binaryPath = path.join(llamafileDir, binaryName);
+    const binaryPath = this.runtimePath(version);
 
     const activeEntry = this.getActiveModelEntry();
     const modelPath = path.join(modelsDir, activeEntry.filename);
@@ -447,6 +460,7 @@ export class LlamafileManager {
   }
 
   async stop(): Promise<void> {
+    this.stopped = true;
     // Abort any in-progress download
     if (this.activeRequest) {
       this.activeRequest.destroy();
@@ -492,6 +506,7 @@ export class LlamafileManager {
   /** Restart the server (stop + start). Used after model switch. */
   async restart(): Promise<void> {
     await this.stop();
+    this.stopped = false;
     try {
       this.status = { state: "preparing" };
       await this.start();
@@ -548,8 +563,8 @@ export class LlamafileManager {
           headers: { "User-Agent": "FOLIO-Mapper-Desktop" },
         };
 
-        https
-          .get(options, (res) => {
+        const request = https
+          .get({ ...options, timeout: VERSION_CHECK_TIMEOUT_MS }, (res) => {
             if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
               doRequest(res.headers.location, redirectCount + 1);
               return;
@@ -564,6 +579,7 @@ export class LlamafileManager {
             res.on("data", (chunk: Buffer) => {
               body += chunk.toString();
             });
+            res.on("error", reject);
             res.on("end", () => {
               try {
                 resolve(JSON.parse(body));
@@ -572,6 +588,7 @@ export class LlamafileManager {
               }
             });
           })
+          .on("timeout", () => request.destroy(new Error(`No answer from ${requestUrl}`)))
           .on("error", reject);
       };
 

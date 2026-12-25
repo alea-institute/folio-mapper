@@ -1,0 +1,143 @@
+import * as fs from "fs";
+import * as http from "http";
+import * as os from "os";
+import * as path from "path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LlamafileManager } from "./llamafile-manager";
+import { MODEL_CATALOG } from "./model-catalog";
+import { findFreePort } from "./port-finder";
+
+vi.mock("electron-log", () => ({
+  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+
+/** Every https request goes to this local server instead of the internet. */
+const internet = vi.hoisted(() => ({ port: 0 }));
+
+vi.mock("https", async () => {
+  const { get } = await vi.importActual<typeof import("http")>("http");
+  return {
+    get: (options: http.RequestOptions, callback: (res: http.IncomingMessage) => void) =>
+      get({ ...options, hostname: "127.0.0.1", port: internet.port }, callback),
+  };
+});
+
+const MODEL = MODEL_CATALOG.find((m) => m.recommended)!;
+const RELEASE_PATH = "/repos/mozilla-ai/llamafile/releases/latest";
+
+/** A stand-in runtime that answers the readiness check. */
+const RUNTIME = `#!/usr/bin/env node
+const port = Number(process.argv[process.argv.indexOf("--port") + 1]);
+require("http").createServer((_req, res) => res.end("{}")).listen(port, "127.0.0.1");
+`;
+
+let base: string;
+let manager: LlamafileManager;
+let server: http.Server;
+let respond: http.RequestListener;
+
+function installRuntime(version: string): void {
+  const dir = path.join(base, "llamafile");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `llamafile-${version}`), RUNTIME, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, "version.json"), JSON.stringify({ version, updated: "" }));
+}
+
+function installModel(filename = MODEL.filename): void {
+  const dir = path.join(base, "models");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, filename);
+  fs.writeFileSync(file, "");
+  fs.truncateSync(file, 100_000_001); // sparse: takes no disk space
+}
+
+function release(version: string, size: number): string {
+  return JSON.stringify({
+    tag_name: version,
+    assets: [{ name: "llamafile", browser_download_url: "https://example.com/llamafile", size }],
+  });
+}
+
+beforeEach(async () => {
+  base = fs.mkdtempSync(path.join(os.tmpdir(), "llamafile-manager-"));
+  respond = (_req, res) => res.writeHead(500).end();
+  server = http.createServer((req, res) => respond(req, res));
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  internet.port = (server.address() as { port: number }).port;
+  manager = new LlamafileManager(base, await findFreePort());
+});
+
+afterEach(async () => {
+  await manager.stop();
+  server.closeAllConnections();
+  server.close();
+});
+
+// The stand-in runtimes are scripts, which Windows cannot start directly.
+describe.skipIf(process.platform === "win32")("an installed runtime", () => {
+  beforeEach(() => {
+    installRuntime("0.9.0");
+    installModel();
+  });
+
+  it("starts without a network", async () => {
+    server.closeAllConnections();
+    server.close();
+    await manager.setup();
+    expect(manager.getStatus()).toMatchObject({ state: "ready", runtimeVersion: "0.9.0" });
+  });
+
+  it("starts when GitHub refuses the version check", async () => {
+    respond = (_req, res) => res.writeHead(403).end();
+    await manager.setup();
+    expect(manager.getStatus()).toMatchObject({ state: "ready", runtimeVersion: "0.9.0" });
+  });
+
+  it("starts when a newer version fails to download", async () => {
+    respond = (req, res) => {
+      if (req.url === RELEASE_PATH) res.end(release("0.9.1", 10));
+      else res.writeHead(503).end();
+    };
+    await manager.setup();
+    expect(manager.getStatus()).toMatchObject({ state: "ready", runtimeVersion: "0.9.0" });
+  });
+
+  it("starts when the release has no file for this app", async () => {
+    respond = (_req, res) => res.end(JSON.stringify({ tag_name: "1.0.0", assets: [] }));
+    await manager.setup();
+    expect(manager.getStatus()).toMatchObject({ state: "ready", runtimeVersion: "0.9.0" });
+  });
+
+  it("does not start after the app quits during an update", async () => {
+    const downloading = new Promise<void>((resolve) => {
+      respond = (req, res) => {
+        if (req.url === RELEASE_PATH) res.end(release("0.9.1", 10));
+        else resolve(); // never answers
+      };
+    });
+    const setup = manager.setup();
+    await downloading;
+    await manager.stop();
+    await setup;
+    expect(manager.getStatus().state).not.toBe("ready");
+  });
+
+  it("moves to a newer version when it downloads", async () => {
+    respond = (req, res) => {
+      res.end(req.url === RELEASE_PATH ? release("0.9.1", RUNTIME.length) : RUNTIME);
+    };
+    await manager.setup();
+    expect(manager.getStatus()).toMatchObject({ state: "ready", runtimeVersion: "0.9.1" });
+    expect(fs.existsSync(path.join(base, "llamafile", "llamafile-0.9.0"))).toBe(false);
+  });
+});
+
+it("reports the failure when no runtime is installed", async () => {
+  installModel();
+  respond = (_req, res) => res.writeHead(403).end();
+  await manager.setup();
+  expect(manager.getStatus()).toMatchObject({
+    state: "error",
+    error: expect.stringContaining("HTTP 403"),
+  });
+});
