@@ -5,7 +5,7 @@ import type { FolioCandidate, ItemMappingResult } from '../folio/types';
  *
  * The candidate tree also offers the parents of each candidate. A selected
  * parent is not a candidate itself, so it is read from a candidate's path. It
- * carries no score, because nothing scored it.
+ * is marked as chosen by hand, because nothing scored it.
  */
 export function selectedCandidates(
   item: ItemMappingResult | null | undefined,
@@ -30,6 +30,7 @@ export function selectedCandidates(
         synonyms: [],
         hierarchy_path: path.slice(0, depth + 1),
         score: 0,
+        chosen_by_hand: true,
       });
     });
   }

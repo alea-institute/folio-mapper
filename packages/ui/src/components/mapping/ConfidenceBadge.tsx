@@ -1,11 +1,19 @@
 import { getConfidenceColor, getConfidenceLabel } from '@folio-mapper/core';
 
 interface ConfidenceBadgeProps {
-  score: number;
+  /** Null for a concept that the user chose by hand and nothing scored. */
+  score: number | null;
   isSelected?: boolean;
 }
 
 export function ConfidenceBadge({ score, isSelected }: ConfidenceBadgeProps) {
+  if (score === null) {
+    return (
+      <span className="inline-flex shrink-0 items-center rounded-full border border-gray-300 bg-white px-2 py-0.5 text-xs font-medium text-gray-600">
+        By hand
+      </span>
+    );
+  }
   const color = getConfidenceColor(score);
   const label = getConfidenceLabel(score);
   const rounded = Math.round(score);

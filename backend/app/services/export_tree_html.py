@@ -7,6 +7,10 @@ import json
 from app.models.export_models import ExportConcept
 
 
+# Shown instead of a score for a concept that the user chose and nothing scored.
+BY_HAND = "By hand"
+
+
 def _html_escape(s: str) -> str:
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
@@ -78,10 +82,11 @@ def _render_tree_node_html(node: dict, depth: int = 0) -> str:
         badge = ""
         # No score means that the user left confidence out of the export.
         if "score" in concept:
-            color = _confidence_color(concept["score"])
+            score = concept["score"]
+            color = _confidence_color(score or 0)
             badge = (
                 f'<span class="conf-badge" style="background:{color}28;color:{color};border-color:{color}70">'
-                f'{round(concept["score"], 1)}</span>'
+                f'{BY_HAND if score is None else round(score, 1)}</span>'
             )
 
         if has_children:
@@ -151,6 +156,7 @@ def generate_tree_html_section(
             "iri_hash": concept.get("iri_hash", ""),
             "branch": concept.get("branch", ""),
             "score": concept.get("score", 0),
+            "by_hand": concept.get("score", 0) is None,
             "definition": concept.get("definition"),
             "alternative_labels": concept.get("alternative_labels", []),
             "examples": concept.get("examples", []),
@@ -278,7 +284,9 @@ details:not([open]) > summary .tree-toggle { display: inline-block; transform: r
     if (!d) return;
     panel.className = 'detail-panel';
     var h = '<div class="detail-title">' + esc(d.label) + '</div>';
-    if (d.score > 0) {
+    if (d.by_hand) {
+      h += '<div class="detail-section"><span class="conf-badge" style="background:#9E9E9E28;color:#6b7280;border-color:#9E9E9E70">By hand</span></div>';
+    } else if (d.score > 0) {
       h += '<div class="detail-section"><span class="conf-badge" style="background:' + confColor(d.score) + '28;color:' + confColor(d.score) + ';border-color:' + confColor(d.score) + '70">' + Math.round(d.score) + '</span></div>';
     }
     if (d.branch) {

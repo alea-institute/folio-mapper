@@ -59,7 +59,8 @@ export interface ExportConcept {
   iri: string;
   iri_hash: string;
   branch: string;
-  score: number;
+  /** Null when the user chose the concept by hand and nothing scored it. */
+  score: number | null;
   definition: string | null;
   translations: Record<string, string>;
   alternative_labels?: string[];

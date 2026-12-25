@@ -3,7 +3,7 @@ import { test, expect } from './fixtures/browser';
 test('a selected parent concept reaches the Mappings view and the export', async ({ session }) => {
   const { page } = session;
   await page.context().route('**/api/mapping/concept/**', (route) => route.fulfill({ json: null }));
-  let rows: { selected_concepts: { label: string; iri: string; branch: string }[] }[] = [];
+  let rows: { selected_concepts: { label: string; iri: string; branch: string; score: number | null }[] }[] = [];
   await page.context().route('**/api/export/tree-data', (route) => {
     rows = route.request().postDataJSON().rows;
     return route.fulfill({ json: { branches: [], total_concepts: 0, mapped_count: 0, ancestor_metadata: {} } });
@@ -28,5 +28,6 @@ test('a selected parent concept reaches the Mappings view and the export', async
     label: parent,
     iri: 'https://folio.openlegalstandard.org/R07tQM5sYugYGBPQS571s5',
     branch: 'Area of Law',
+    score: null,
   }));
 });

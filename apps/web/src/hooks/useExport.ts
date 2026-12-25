@@ -37,7 +37,7 @@ function buildExportRows(): ExportRow[] {
       iri: c.iri,
       iri_hash: c.iri_hash,
       branch: c.branch,
-      score: c.score,
+      score: c.chosen_by_hand ? null : c.score,
       definition: c.definition,
       translations: {},
     }));

@@ -66,7 +66,7 @@ def enrich_concept(
     folio: FOLIO,
     iri_hash: str,
     *,
-    score: float = 0.0,
+    score: float | None = 0.0,
     is_mapped: bool = True,
     mapping_source_text: str | None = None,
     relationship: str | None = None,

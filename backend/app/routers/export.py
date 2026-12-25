@@ -128,7 +128,7 @@ async def export_tree_data(body: ExportRequest) -> dict:
             branch = concept.branch
             h = concept.iri_hash
             existing = branch_seen.setdefault(branch, {}).get(h)
-            if existing is None or d.get("score", 0) > existing.get("score", 0):
+            if existing is None or (d["score"] or 0) > (existing["score"] or 0):
                 branch_seen.setdefault(branch, {})[h] = d
 
     branch_concepts: dict[str, list[dict]] = {}

@@ -13,6 +13,8 @@ export interface FolioCandidate {
   branch_color: string;
   hierarchy_path: HierarchyPathEntry[];
   score: number; // 0-100
+  /** Set when the user chose the concept by hand and nothing scored it. */
+  chosen_by_hand?: boolean;
 }
 
 export interface ConceptDetail extends FolioCandidate {

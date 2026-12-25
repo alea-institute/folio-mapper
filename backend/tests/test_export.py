@@ -1068,6 +1068,25 @@ def test_full_ontology_keeps_every_input_row():
     assert [r.item_index for r in others] == [4, 5]
 
 
+def test_a_concept_chosen_by_hand_shows_no_score():
+    """Nothing scored it, so "0" would read as the worst match."""
+    req = _make_request(rows=[_make_row(selected_concepts=[_make_concept(score=None)])])
+
+    table = list(csv.DictReader(io.StringIO(generate_csv(req).decode("utf-8-sig"))))
+    assert table[0]["Confidence"] == "By hand"
+    sheet = load_workbook(io.BytesIO(generate_excel(req))).active
+    assert "By hand" in [cell.value for cell in sheet[2]]
+    assert "| By hand |" in generate_markdown(req).decode("utf-8")
+    concept = json.loads(generate_json(req))["mappings"][0]["concepts"][0]
+    assert (concept["score"], concept["chosen_by_hand"]) == (None, True)
+    page = generate_html(req).decode("utf-8")
+    assert "<td>By hand</td>" in page
+    assert ">By hand</span></div>" in page  # tree row
+
+    without = _make_request(rows=req.rows, options=_make_options(include_confidence=False))
+    assert "By hand" not in generate_csv(without).decode("utf-8-sig")
+
+
 def test_full_ontology_does_not_count_its_own_rows_as_items():
     result = _full_ontology([_make_row(source_text="DUI")])
     assert len(result.rows) == 3
