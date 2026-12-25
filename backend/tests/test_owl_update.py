@@ -18,8 +18,12 @@ from app.services.owl_update_service import (
 
 
 @pytest.fixture(autouse=True)
-def _reset():
-    """Reset OWL update service state before each test."""
+def _reset(monkeypatch, tmp_path):
+    """Reset OWL update service state, and keep it out of the real home folder."""
+    import app.services.owl_update_service as svc
+
+    monkeypatch.setattr(svc, "_META_DIR", tmp_path)
+    monkeypatch.setattr(svc, "_META_PATH", tmp_path / "owl_update_meta.json")
     reset_update_service()
     yield
     reset_update_service()
