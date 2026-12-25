@@ -10,6 +10,8 @@ from app.models.export_models import ExportConcept
 # Shown instead of a score for a concept that the user chose and nothing scored.
 BY_HAND = "By hand"
 
+SKIPPED_BADGE = '<span class="skipped-item">Skipped</span>'
+
 
 def _html_escape(s: str) -> str:
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
@@ -88,6 +90,9 @@ def _render_tree_node_html(node: dict, depth: int = 0) -> str:
                 f'<span class="conf-badge" style="background:{color}28;color:{color};border-color:{color}70">'
                 f'{BY_HAND if score is None else round(score, 1)}</span>'
             )
+
+        if concept.get("skipped"):
+            badge += SKIPPED_BADGE
 
         if has_children:
             parts.append(

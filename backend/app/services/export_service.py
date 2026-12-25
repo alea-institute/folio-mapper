@@ -18,8 +18,8 @@ from app.models.export_models import ExportConcept, ExportOptions, ExportRequest
 from app.services.branch_config import get_branch_color
 from app.services.branch_sort import sort_branches
 from app.services.export_interactive_html import generate_interactive_html
-from app.services.export_scope import ONTOLOGY_ROW_STATUS, collect_ancestor_metadata
-from app.services.export_tree_html import BY_HAND, generate_tree_html_section
+from app.services.export_scope import ONTOLOGY_ROW_STATUS, SKIPPED, collect_ancestor_metadata
+from app.services.export_tree_html import BY_HAND, SKIPPED_BADGE, generate_tree_html_section
 from app.services.folio_service import get_folio
 
 
@@ -100,6 +100,8 @@ def _build_headers(options: ExportOptions) -> list[str]:
     # Scope-aware columns
     if options.export_scope != "mapped_only":
         headers.extend(["Mapped", "Relationship", "Source Text"])
+    # Last, so that the other columns keep their places.
+    headers.append("Status")
     return headers
 
 
@@ -113,6 +115,7 @@ def _flatten_rows(
     scope = options.export_scope
     for row in rows:
         ancestry_str = " > ".join(row.ancestry) if row.ancestry else ""
+        status = "" if row.status == ONTOLOGY_ROW_STATUS else row.status.capitalize()
         if not row.selected_concepts:
             line: list[str] = [row.source_text, ancestry_str, "", "", ""]
             if options.include_confidence:
@@ -125,6 +128,7 @@ def _flatten_rows(
             line.extend(["", "", "", ""])
             if scope != "mapped_only":
                 line.extend(["", "", ""])
+            line.append(status)
             flat.append(line)
         else:
             for concept in row.selected_concepts:
@@ -158,6 +162,7 @@ def _flatten_rows(
                     line.append("Yes" if concept.is_mapped else "No")
                     line.append(concept.relationship or "")
                     line.append(concept.mapping_source_text or "")
+                line.append(status)
                 flat.append(line)
     return flat
 
@@ -300,6 +305,9 @@ def generate_rdf_turtle(request: ExportRequest) -> bytes:
             for sa in concept.see_also:
                 props.append(f'    rdfs:seeAlso {_turtle_iri(sa)}')
             props.append(f'    dcterms:subject "{_escape_turtle(row.source_text)}"')
+            if row.status == SKIPPED:
+                # Names the item, because other items can map to the same concept.
+                props.append(f'    folio-mapper:skippedSubject "{_escape_turtle(row.source_text)}"')
             if scope != "mapped_only":
                 mapped_val = "true" if concept.is_mapped else "false"
                 props.append(f'    folio-mapper:isMapped "{mapped_val}"^^xsd:boolean')
@@ -325,7 +333,7 @@ def generate_json_ld(request: ExportRequest) -> bytes:
         "dcterms": "http://purl.org/dc/terms/",
         "xsd": "http://www.w3.org/2001/XMLSchema#",
     }
-    if scope != "mapped_only":
+    if scope != "mapped_only" or any(row.status == SKIPPED for row in request.rows):
         context["folio-mapper"] = "https://folio.openlegalstandard.org/mapper/"
     doc = {"@context": context, "@graph": []}
     for row in request.rows:
@@ -335,6 +343,8 @@ def generate_json_ld(request: ExportRequest) -> bytes:
                 "rdfs:label": concept.label,
                 "dcterms:subject": row.source_text,
             }
+            if row.status == SKIPPED:
+                node["folio-mapper:skippedSubject"] = row.source_text
             if concept.definition:
                 node["skos:definition"] = concept.definition
             # Alt labels: translations + alternative_labels
@@ -408,9 +418,11 @@ def _confidence_css_class(score_str: str) -> str:
 def _build_branches_data(request: ExportRequest) -> list[dict]:
     """Group concepts by branch for tree rendering, deduplicated by iri_hash."""
     branch_seen: dict[str, dict[str, dict]] = {}  # branch -> {iri_hash -> concept_dict}
+    kept = {c.iri_hash for row in request.rows if row.status != SKIPPED for c in row.selected_concepts}
     for row in request.rows:
         for concept in row.selected_concepts:
             d = concept.model_dump()
+            d["skipped"] = concept.iri_hash not in kept
             h = concept.iri_hash
             existing = branch_seen.setdefault(concept.branch, {}).get(h)
             if existing is None or (d["score"] or 0) > (existing["score"] or 0):
@@ -469,6 +481,7 @@ def generate_html(request: ExportRequest) -> bytes:
         "  .conf-45 { background: #FF8C00; color: white; }",
         "  .conf-low { background: #D3D3D3; }",
         "  .mapped-row { border-left: 3px solid #22c55e; }",
+        "  .skipped-item { margin-left: 6px; padding: 1px 6px; border-radius: 9999px; background: #fef3c7; color: #92400e; font-size: 11px; font-weight: 600; white-space: nowrap; }",
         "  .view-toggle { display: flex; gap: 8px; margin: 16px 0; }",
         "  .view-toggle button { padding: 6px 16px; border: 1px solid #d1d5db; border-radius: 6px; background: #f9fafb; cursor: pointer; font-size: 14px; color: #374151; }",
         "  .view-toggle button.active { background: #2563eb; color: white; border-color: #2563eb; }",
@@ -578,7 +591,9 @@ function toggleView(view) {
                 cls = _confidence_css_class(cell)
                 if cls:
                     css = f' class="{cls}"'
-            parts.append(f"<td{css}>{_html_escape(str(cell))}</td>")
+            # The last column can be far off screen, so say it beside the item too.
+            badge = SKIPPED_BADGE if i == 0 and row_data[-1] == "Skipped" else ""
+            parts.append(f"<td{css}>{_html_escape(str(cell))}{badge}</td>")
         parts.append("</tr>")
     parts.append("</tbody></table>")
     parts.append("</div>")  # table-section

@@ -105,7 +105,7 @@ def test_csv_produces_valid_csv_with_bom():
     text = data.decode("utf-8-sig")
     reader = csv.reader(io.StringIO(text))
     rows = list(reader)
-    assert rows[0] == ["Source", "Ancestry", "Label", "IRI", "Branch", "Confidence", "Notes", "Definition", "Alt Labels", "Examples", "Hierarchy"]
+    assert rows[0] == ["Source", "Ancestry", "Label", "IRI", "Branch", "Confidence", "Notes", "Definition", "Alt Labels", "Examples", "Hierarchy", "Status"]
     assert rows[1][0] == "DUI Defense"
     assert rows[1][1] == "Criminal Law"  # ancestry
     assert rows[1][2] == "Criminal Law"  # concept label
@@ -1094,6 +1094,43 @@ def test_full_ontology_does_not_count_its_own_rows_as_items():
     assert json.loads(generate_json(result))["total_items"] == 1
     assert "**Total items:** 1\n" in generate_markdown(result).decode("utf-8")
     assert "Items: 1 |" in generate_html(result).decode("utf-8")
+
+
+def test_every_format_names_the_skipped_items():
+    """A skipped item keeps its concepts, so a reader must see that it was skipped."""
+    shared = _make_concept()
+    own = _make_concept(label="Tax Law", iri_hash="RTaxLaw", iri="https://folio.openlegalstandard.org/RTaxLaw")
+    req = _make_request(rows=[
+        _make_row(item_index=0, source_text="DUI", selected_concepts=[shared]),
+        _make_row(item_index=1, source_text="Tax", selected_concepts=[shared, own], status="skipped"),
+        _make_row(item_index=2, source_text="Other", selected_concepts=[], status="skipped"),
+    ])
+
+    table = csv.DictReader(io.StringIO(generate_csv(req).decode("utf-8-sig")))
+    assert [(r["Source"], r["Label"], r["Status"]) for r in table] == [
+        ("DUI", "Criminal Law", "Completed"),
+        ("Tax", "Criminal Law", "Skipped"),
+        ("Tax", "Tax Law", "Skipped"),
+        ("Other", "", "Skipped"),
+    ]
+    sheet = load_workbook(io.BytesIO(generate_excel(req))).active
+    assert [row[-1].value for row in sheet] == ["Status", "Completed", "Skipped", "Skipped", "Skipped"]
+    assert generate_markdown(req).decode("utf-8").count("| Skipped |") == 3
+    assert [m["status"] for m in json.loads(generate_json(req))["mappings"]] == ["completed", "skipped", "skipped"]
+
+    turtle = generate_rdf_turtle(req).decode("utf-8")
+    assert turtle.count('folio-mapper:skippedSubject "Tax"') == 2
+    assert 'skippedSubject "DUI"' not in turtle
+    graph = json.loads(generate_json_ld(req))
+    assert [n.get("folio-mapper:skippedSubject") for n in graph["@graph"]] == [None, "Tax", "Tax"]
+    assert "folio-mapper" in graph["@context"]
+
+    page = generate_html(req).decode("utf-8")
+    tree, listing = page.split('<div id="table-section"')
+    # A concept that a finished item shares is not a skipped one.
+    assert '<span class="tree-label">Tax Law</span><span class="conf-badge"' in tree
+    assert tree.count('<span class="skipped-item">Skipped</span>') == 1
+    assert listing.count('<span class="skipped-item">Skipped</span>') == 3
 
 
 def test_full_ontology_interactive_view_shows_only_input_rows():
