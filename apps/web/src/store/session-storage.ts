@@ -1,5 +1,6 @@
 import type { FolioCandidate, MappingResponse } from '@folio-mapper/core';
 import type { PersistStorage, StorageValue } from 'zustand/middleware';
+import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
 import { create } from 'zustand';
 import { dropSupersededSessions } from './session-registry';
 
@@ -77,17 +78,75 @@ function unpackResponse({ concepts, items, ...rest }: PackedResponse): MappingRe
   } as MappingResponse;
 }
 
+// ─── Compression ────────────────────────────────────────────────────────────
+// A few hundred unrelated items still fill the browser's storage as text. Text
+// this long is compressed to about a seventh. Shorter sessions stay readable,
+// also for an earlier version of the app.
+
+const COMPRESS_FROM_LENGTH = 500_000;
+const COMPRESSED = 'deflate:';
+
+/** Pack bytes into characters of 15 bits, clear of controls and surrogates. */
+function bytesToText(bytes: Uint8Array): string {
+  const codes: string[] = [];
+  let buffer = 0;
+  let bits = 0;
+  for (const byte of bytes) {
+    buffer = (buffer << 8) | byte;
+    bits += 8;
+    if (bits >= 15) {
+      bits -= 15;
+      codes.push(String.fromCharCode((buffer >> bits) + 0x20));
+      buffer &= (1 << bits) - 1;
+    }
+  }
+  if (bits > 0) codes.push(String.fromCharCode((buffer << (15 - bits)) + 0x20));
+  return codes.join('');
+}
+
+function textToBytes(text: string, start: number, length: number): Uint8Array {
+  const bytes = new Uint8Array(length);
+  let buffer = 0;
+  let bits = 0;
+  let at = 0;
+  for (let i = start; at < length; i++) {
+    buffer = (buffer << 15) | (text.charCodeAt(i) - 0x20);
+    bits += 15;
+    while (bits >= 8 && at < length) {
+      bits -= 8;
+      bytes[at++] = buffer >> bits;
+      buffer &= (1 << bits) - 1;
+    }
+  }
+  return bytes;
+}
+
+function compress(json: string): string {
+  if (json.length < COMPRESS_FROM_LENGTH) return json;
+  const bytes = deflateSync(strToU8(json), { level: 3 });
+  return `${COMPRESSED}${bytes.length}:${bytesToText(bytes)}`;
+}
+
+function decompress(raw: string): string {
+  if (!raw.startsWith(COMPRESSED)) return raw;
+  const start = raw.indexOf(':', COMPRESSED.length) + 1;
+  const length = Number(raw.slice(COMPRESSED.length, start - 1));
+  return strFromU8(inflateSync(textToBytes(raw, start, length)));
+}
+
 function serialize(value: StorageValue<unknown>): string {
   const state = value.state as { mappingResponse?: MappingResponse | null };
-  if (!state.mappingResponse?.items) return JSON.stringify(value);
-  return JSON.stringify({
-    ...value,
-    state: { ...state, mappingResponse: packResponse(state.mappingResponse) },
-  });
+  if (!state.mappingResponse?.items) return compress(JSON.stringify(value));
+  return compress(
+    JSON.stringify({
+      ...value,
+      state: { ...state, mappingResponse: packResponse(state.mappingResponse) },
+    }),
+  );
 }
 
 function deserialize<S>(raw: string): StorageValue<S> {
-  const value = JSON.parse(raw);
+  const value = JSON.parse(decompress(raw));
   // Sessions saved before the compact format have no `concepts` list.
   if (Array.isArray(value?.state?.mappingResponse?.concepts)) {
     value.state.mappingResponse = unpackResponse(value.state.mappingResponse);

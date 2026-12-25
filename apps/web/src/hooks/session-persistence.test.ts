@@ -200,6 +200,52 @@ describe('autosave', () => {
     expect((await openTab(session)).mapping.getState().mappingResponse).toEqual(response(2, 2));
   });
 
+  /** Every item brings its own concepts, as unrelated rows of a long list do. */
+  function longList(items: number): MappingResponse {
+    const long = response(items, 40);
+    long.items.forEach((item, i) =>
+      item.branch_groups[0].candidates.forEach((candidate, c) => {
+        candidate.iri_hash = `R${i}-${c}`;
+        candidate.label = `Größe ${i}-${c} 契約`;
+      }),
+    );
+    return long;
+  }
+
+  it('keeps a list whose text is larger than the storage limit', async () => {
+    local = new FakeStorage(5_000_000);
+    vi.stubGlobal('localStorage', local);
+    const list = longList(400);
+    expect(JSON.stringify(list).length).toBeGreaterThan(6_000_000);
+
+    const tab = await openTab();
+    tab.mapping.getState().startMapping(list);
+    saveInterval();
+    tab.unmount();
+
+    const reloaded = await openTab(tab.session);
+    expect(reloaded.mapping.getState().mappingResponse).toEqual(list);
+  });
+
+  it('saves only characters that every browser stores unchanged', async () => {
+    const tab = await openTab();
+    tab.mapping.getState().startMapping(longList(100));
+    saveInterval();
+    const raw = [...local.data].find(([key]) => key.endsWith('-mapping'))![1];
+    expect(raw.startsWith('{')).toBe(false);
+    // Lone surrogates and control characters do not survive in all of them.
+    const unsafe = [...raw].filter((c) => c < ' ' || (c >= '\ud800' && c <= '\udfff'));
+    expect(unsafe).toEqual([]);
+  });
+
+  it('saves an ordinary list as readable text', async () => {
+    const tab = await openTab();
+    tab.mapping.getState().startMapping(response(20, 5));
+    saveInterval();
+    const raw = [...local.data].find(([key]) => key.endsWith('-mapping'))![1];
+    expect(JSON.parse(raw).state.mappingResponse.items).toHaveLength(20);
+  });
+
   it('reports a session the browser cannot store, until a save succeeds', async () => {
     const tab = await openTab();
     const { useSaveStatus } = await import('../store/session-storage');
