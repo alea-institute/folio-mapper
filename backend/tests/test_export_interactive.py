@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from app.models.export_models import (
@@ -182,6 +184,31 @@ def test_json_special_characters():
     assert "Torts" in html
     # Angle brackets are preserved as-is in JSON inside script tags (safe for application/json)
     assert "<Liability>" in html
+
+
+@pytest.mark.parametrize("label", ["<!--<script>", "</script>", "<b>Bold</b> & more"])
+def test_labels_that_look_like_markup_stay_text(label):
+    """A browser looks for tags inside a data block before it reads the JSON."""
+    html = generate_html(_make_request(
+        rows=[_make_row(source_text=label, selected_concepts=[_make_concept(label=label)])],
+        input_hierarchy=[InputHierarchyNode(label=label, depth=0, item_index=0)],
+    )).decode("utf-8")
+
+    blocks = {}
+    for block_id in (
+        "interactive-input-data",
+        "interactive-mapping-data",
+        "interactive-concept-metadata",
+        "tree-metadata",
+    ):
+        tail = html[html.index(">", html.index(f'id="{block_id}"')) + 1:]
+        blocks[block_id] = tail[: tail.index("</script>")]
+        assert "<!--" not in blocks[block_id]
+
+    assert json.loads(blocks["interactive-input-data"])[0]["label"] == label
+    assert json.loads(blocks["interactive-mapping-data"])["0"][0]["label"] == label
+    assert json.loads(blocks["interactive-concept-metadata"])["RCriminalLaw"]["label"] == label
+    assert json.loads(blocks["tree-metadata"])["RCriminalLaw"]["label"] == label
 
 
 def test_flat_input_rendering():
