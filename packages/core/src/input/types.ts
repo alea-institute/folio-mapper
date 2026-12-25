@@ -28,6 +28,8 @@ export interface ParseResult {
   sheets?: string[] | null;
   /** The sheet that the items come from. */
   sheet?: string | null;
+  /** Names of hidden workbook columns, which are left out. */
+  hidden_columns?: string[] | null;
 }
 
 export type Screen = 'input' | 'confirming' | 'mapping';

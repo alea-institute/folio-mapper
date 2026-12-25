@@ -35,3 +35,5 @@ class ParseResult(BaseModel):
     # Set when a workbook shows several sheets, so the user can pick the one with the list.
     sheets: list[str] | None = None
     sheet: str | None = None
+    # Names of the columns that the author of a workbook hid. They are left out.
+    hidden_columns: list[str] | None = None

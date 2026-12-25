@@ -374,6 +374,7 @@ def test_parse_at_tabular_dimension_limits(extension, monkeypatch):
         "label_column": 0,
         "sheets": None,
         "sheet": None,
+        "hidden_columns": None,
     }
 
 
@@ -585,3 +586,36 @@ def test_the_user_can_pick_another_sheet_of_a_workbook():
         parse_file(content, "list.xlsx", sheet="Blank")
     with pytest.raises(ValueError, match="This workbook has no sheet “Old”."):
         parse_file(content, "list.xlsx", sheet="Old")
+
+
+def _workbook_with_hidden_columns(rows, *letters):
+    workbook = Workbook()
+    for row in rows:
+        workbook.active.append(row)
+    for letter in letters:
+        workbook.active.column_dimensions[letter].hidden = True
+    with BytesIO() as buffer:
+        workbook.save(buffer)
+        return buffer.getvalue()
+
+
+def test_hidden_columns_do_not_hold_the_items():
+    """People hide old names and codes. The app must read the list that they see."""
+    rows = [
+        ["ID", "Old name", "Practice", "Lead"],
+        [1001, "Creditor work", "Bankruptcy", "A. Lee"],
+        [1002, "Revenue", "Tax Law", "R. Rao"],
+        [1003, "Domestic", "Family Law", None],
+    ]
+    result = parse_file(_workbook_with_hidden_columns(rows, "A", "B"), "list.xlsx")
+
+    assert [item.text for item in result.items] == ["Bankruptcy", "Tax Law", "Family Law"]
+    assert result.columns == ["Practice", "Lead"]
+    assert result.hidden_columns == ["ID", "Old name"]
+
+
+def test_a_sheet_with_only_hidden_columns_is_still_read():
+    result = parse_file(_workbook_with_hidden_columns([["Bankruptcy"], ["Tax Law"]], "A"), "list.xlsx")
+
+    assert [item.text for item in result.items] == ["Bankruptcy", "Tax Law"]
+    assert result.hidden_columns is None

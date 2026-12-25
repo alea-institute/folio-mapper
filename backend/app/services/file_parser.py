@@ -7,6 +7,7 @@ from collections.abc import Iterable, Sequence
 from contextlib import closing
 from itertools import islice
 from pathlib import Path
+from xml.etree.ElementTree import iterparse
 from zipfile import BadZipFile
 from zlib import error as ZlibError
 
@@ -14,6 +15,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.chartsheet import Chartsheet
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
+from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 
 from app.models.parse_models import ParseItem, ParseResult
 from app.services.hierarchy_detector import (
@@ -332,14 +334,45 @@ def _read_csv(content: bytes, delimiter: str = ",") -> list[list[str]]:
         raise ValueError(f"Invalid {file_type}{location}: {exc}.") from exc
 
 
+def _hidden_columns(sheet: ReadOnlyWorksheet) -> set[int]:
+    """Return the positions of hidden columns, which the reader does not expose.
+
+    They stand in the sheet's file ahead of the rows.
+    """
+    hidden: set[int] = set()
+    with closing(sheet._get_source()) as source:
+        for _, element in iterparse(source, events=("start",)):
+            tag = element.tag.rpartition("}")[2]
+            if tag == "sheetData":
+                break
+            if tag == "col" and element.get("hidden") in ("1", "true"):
+                first, last = int(element.get("min")), int(element.get("max"))
+                hidden.update(range(first - 1, min(last, MAX_COLUMNS)))
+    return hidden
+
+
+def _split_hidden(rows: list[list[str]], hidden: set[int]) -> tuple[list[list[str]], list[str]]:
+    """Leave hidden columns out, and return their names: the first filled cell of each.
+
+    A sheet whose filled columns are all hidden stays as it is.
+    """
+    filled = _filled_columns(rows)
+    left_out = [i for i in filled if i in hidden]
+    if not left_out or len(left_out) == len(filled):
+        return rows, []
+    names = [next(row[i].strip() for row in rows if i < len(row) and row[i].strip()) for i in left_out]
+    return [[cell for i, cell in enumerate(row) if i not in hidden] for row in rows], names
+
+
 def _visible_sheets(workbook: Workbook) -> list[str]:
     return [sheet.title for sheet in workbook.worksheets if sheet.sheet_state == "visible"]
 
 
-def _read_excel(content: bytes, sheet_name: str | None = None) -> tuple[list[list[str]], list[str], str | None]:
+def _read_excel(content: bytes, sheet_name: str | None = None) -> tuple[list[list[str]], list[str], str | None, list[str]]:
     """Read rows from one worksheet of an Excel file: the named one, or the open one.
 
-    Also returns the names of the visible worksheets, and the name of the one read.
+    Also returns the names of the visible worksheets, the name of the one read, and the
+    names of its hidden columns, which are left out.
     """
     try:
         with io.BytesIO(content) as source, closing(
@@ -349,7 +382,7 @@ def _read_excel(content: bytes, sheet_name: str | None = None) -> tuple[list[lis
                 raise _MissingSheetError(f"This workbook has no sheet “{sheet_name}”.")
             sheet = workbook.active if sheet_name is None else workbook[sheet_name]
             if sheet is None:
-                return [], [], None
+                return [], [], None, []
             if isinstance(sheet, Chartsheet):
                 raise _ActiveChartsheetError(
                     "The active Excel tab is a chart sheet. Activate a worksheet, "
@@ -358,8 +391,10 @@ def _read_excel(content: bytes, sheet_name: str | None = None) -> tuple[list[lis
             # Trust the cells, not the saved sheet size, which can cover blank columns.
             sheet.reset_dimensions()
             rows = _collect_rows(sheet.iter_rows(values_only=True))
+            rows, left_out = _split_hidden(rows, _hidden_columns(sheet))
             width = max((len(row) for row in rows), default=0)
-            return [row + [""] * (width - len(row)) for row in rows], _visible_sheets(workbook), sheet.title
+            rows = [row + [""] * (width - len(row)) for row in rows]
+            return rows, _visible_sheets(workbook), sheet.title, left_out
     except (_DimensionError, _ActiveChartsheetError, _MissingSheetError):
         raise
     except (
@@ -403,12 +438,13 @@ def parse_file(
         raise ValueError(f"File too large. Maximum size is {MAX_FILE_SIZE // (1024*1024)}MB.")
 
     if ext == ".xlsx":
-        rows, sheets, used = _read_excel(content, sheet)
+        rows, sheets, used, left_out = _read_excel(content, sheet)
         result = parse_tabular(rows, filename=filename, column=column)
         if sheet is not None and not result.items:
             raise ValueError(f"The sheet “{sheet}” has no items.")
         if len(sheets) > 1:
             result.sheets, result.sheet = sheets, used
+        result.hidden_columns = left_out or None
         return result
     if ext == ".csv":
         rows = _read_csv(content, delimiter=",")

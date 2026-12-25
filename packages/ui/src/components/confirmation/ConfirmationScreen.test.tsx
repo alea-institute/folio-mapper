@@ -219,4 +219,17 @@ describe('ConfirmationScreen', () => {
       expect(screen.getByText(/load the file again/)).toBeInTheDocument();
     });
   });
+
+  it('names the hidden columns that it left out', () => {
+    const noop = () => {};
+    render(
+      <ConfirmationScreen
+        result={{ ...flatResult, hidden_columns: ['ID', 'Old name'] }}
+        onEdit={noop}
+        onContinue={noop}
+        onTreatAsFlat={noop}
+      />,
+    );
+    expect(screen.getByText(/We left out hidden columns/)).toHaveTextContent('ID, Old name');
+  });
 });
