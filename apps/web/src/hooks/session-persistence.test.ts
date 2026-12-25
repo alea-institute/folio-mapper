@@ -1,0 +1,267 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import type { MappingResponse } from '@folio-mapper/core';
+
+// Several browser tabs share one localStorage. Each test boots tabs through the
+// real stores and the real hook, with module state reset between tabs.
+
+class FakeStorage {
+  data = new Map<string, string>();
+  constructor(private quota = Infinity) {}
+  get length() { return this.data.size; }
+  key(i: number) { return [...this.data.keys()][i] ?? null; }
+  getItem(k: string) { return this.data.get(k) ?? null; }
+  setItem(k: string, v: string) {
+    let used = k.length + v.length;
+    for (const [key, value] of this.data) if (key !== k) used += key.length + value.length;
+    if (used > this.quota) throw new DOMException('full', 'QuotaExceededError');
+    this.data.set(k, v);
+  }
+  removeItem(k: string) { this.data.delete(k); }
+  clear() { this.data.clear(); }
+}
+
+const REGISTRY = 'folio-mapper-session-registry';
+let local: FakeStorage;
+let ids = 0;
+
+const registry = () => JSON.parse(local.getItem(REGISTRY) ?? '[]');
+
+function response(items: number, candidates = 1): MappingResponse {
+  return {
+    items: Array.from({ length: items }, (_, i) => ({
+      item_index: i,
+      item_text: `Item ${i}`,
+      total_candidates: candidates,
+      branch_groups: [
+        {
+          branch: 'Area of Law',
+          branch_color: '#111111',
+          candidates: Array.from({ length: candidates }, (_, c) => ({
+            label: `Concept ${c}`,
+            iri: `https://example.org/R${c}`,
+            iri_hash: `R${c}`,
+            definition: 'A definition '.repeat(20),
+            synonyms: ['One', 'Two'],
+            branch: 'Area of Law',
+            branch_color: '#111111',
+            hierarchy_path: [{ label: 'Area of Law', iri_hash: 'RA' }],
+            score: 90 - i - c,
+          })),
+        },
+      ],
+    })),
+    total_items: items,
+    branches_available: [],
+  } as unknown as MappingResponse;
+}
+
+/** Open a tab. Pass the previous tab's sessionStorage to model a reload. */
+async function openTab(session = new FakeStorage()) {
+  vi.resetModules();
+  vi.stubGlobal('sessionStorage', session);
+  const { useMappingStore } = await import('../store/mapping-store');
+  const { useInputStore } = await import('../store/input-store');
+  const { useSession } = await import('./useSession');
+  const { result, unmount } = renderHook(() => useSession());
+  await act(async () => {});
+  // Tests drive the stores directly; nothing here asserts on rendered output.
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+  return { mapping: useMappingStore, input: useInputStore, hook: result, session, unmount };
+}
+
+const saveInterval = () => act(() => void vi.advanceTimersByTime(5000));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  local = new FakeStorage();
+  vi.stubGlobal('localStorage', local);
+  vi.stubGlobal('crypto', { randomUUID: () => `tab-${++ids}` });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('tab identity', () => {
+  it('lists the first session a new user creates', async () => {
+    const tab = await openTab();
+    tab.input.getState().setTextInput('Contract Law');
+    tab.mapping.getState().startMapping(response(1), 1);
+    saveInterval();
+    expect(registry()).toMatchObject([{ totalNodes: 1, sourceFile: 'Pasted text' }]);
+  });
+
+  it('keeps the work of two ordinary tabs apart', async () => {
+    const first = await openTab();
+    const second = await openTab();
+    first.input.getState().setTextInput('first');
+    second.input.getState().setTextInput('second');
+    saveInterval();
+    expect((await openTab(first.session)).input.getState().textInput).toBe('first');
+    expect((await openTab(second.session)).input.getState().textInput).toBe('second');
+  });
+
+  it('keeps work saved under the shared placeholder keys when other sessions exist', async () => {
+    const other = await openTab();
+    other.input.getState().setTextInput('other');
+    other.mapping.getState().startMapping(response(1), 1);
+    saveInterval();
+    local.setItem(
+      'folio-mapper-session-placeholder-input',
+      JSON.stringify({ state: { screen: 'input', textInput: 'orphan' }, version: 0 }),
+    );
+    const tab = await openTab();
+    expect(tab.input.getState().textInput).toBe('orphan');
+    saveInterval();
+    expect(registry()).toHaveLength(2);
+    expect(local.getItem('folio-mapper-session-placeholder-input')).toBeNull();
+  });
+
+  it('does not list a tab that holds no work', async () => {
+    const tab = await openTab();
+    tab.mapping.getState().setFolioStatus({ loaded: true, concept_count: 1, loading: false, error: null });
+    saveInterval();
+    expect(registry()).toEqual([]);
+  });
+
+  it('forgets a session the user starts over', async () => {
+    const tab = await openTab();
+    tab.input.getState().setTextInput('x');
+    tab.mapping.getState().startMapping(response(1), 1);
+    saveInterval();
+    act(() => tab.hook.current.handleStartFresh());
+    saveInterval();
+    expect(registry()).toEqual([]);
+  });
+});
+
+describe('autosave', () => {
+  it('saves unsaved changes when the page closes', async () => {
+    const tab = await openTab();
+    tab.input.getState().setTextInput('typed a second ago');
+    window.dispatchEvent(new Event('pagehide'));
+    expect((await openTab(tab.session)).input.getState().textInput).toBe('typed a second ago');
+  });
+
+  it('saves within one interval while other state keeps changing', async () => {
+    const tab = await openTab();
+    tab.mapping.getState().startMapping(response(1), 1);
+    for (let i = 0; i < 6; i++) {
+      tab.mapping.getState().setNote(0, `note ${i}`);
+      vi.advanceTimersByTime(1000);
+    }
+    expect((await openTab(tab.session)).mapping.getState().notes[0]).toBeTruthy();
+  });
+
+  it('restores items, scores, and unloaded holes exactly', async () => {
+    const tab = await openTab();
+    const full = response(4, 5);
+    const items = [...full.items];
+    delete items[2];
+    tab.mapping.setState({ mappingResponse: { ...full, items } });
+    saveInterval();
+    const restored = (await openTab(tab.session)).mapping.getState().mappingResponse!;
+    expect(restored.items[2]).toBeNull();
+    expect(restored).toEqual({ ...full, items: [items[0], items[1], null, items[3]] });
+  });
+
+  it('stores a shared concept once', async () => {
+    const tab = await openTab();
+    tab.mapping.getState().startMapping(response(50, 20), 50);
+    saveInterval();
+    const saved = [...local.data].find(([k]) => k.endsWith('-mapping'))![1];
+    expect(saved.length).toBeLessThan(JSON.stringify(response(50, 20)).length / 10);
+  });
+
+  it('still reads a session saved before the compact format', async () => {
+    const session = new FakeStorage();
+    session.setItem('folio-tab-id', 'old');
+    local.setItem(
+      'folio-mapper-session-old-mapping',
+      JSON.stringify({ state: { mappingResponse: response(2, 2) }, version: 0 }),
+    );
+    expect((await openTab(session)).mapping.getState().mappingResponse).toEqual(response(2, 2));
+  });
+
+  it('reports a session the browser cannot store, until a save succeeds', async () => {
+    const tab = await openTab();
+    const { useSaveStatus } = await import('../store/session-storage');
+    local = new FakeStorage(3000);
+    vi.stubGlobal('localStorage', local);
+    tab.input.getState().setTextInput('x'.repeat(4000));
+    saveInterval();
+    expect(useSaveStatus.getState().failed).toBe(true);
+    tab.input.getState().setTextInput('short');
+    saveInterval();
+    expect(useSaveStatus.getState().failed).toBe(false);
+  });
+});
+
+describe('resuming', () => {
+  async function saveSession(text: string) {
+    const tab = await openTab();
+    act(() => tab.hook.current.handleStartFresh());
+    tab.input.getState().setTextInput(text);
+    tab.mapping.getState().startMapping(response(1), 1);
+    saveInterval();
+    return tab;
+  }
+
+  it('does not push out other sessions when new tabs keep resuming the last one', async () => {
+    await saveSession('older work');
+    vi.advanceTimersByTime(1000);
+    await saveSession('latest work');
+    for (let i = 0; i < 8; i++) {
+      vi.advanceTimersByTime(1000);
+      const tab = await openTab();
+      expect(tab.input.getState().textInput).toBe('latest work');
+      tab.mapping.getState().setNote(0, `day ${i}`);
+      saveInterval();
+    }
+    const texts = registry().map(
+      (r: { tabId: string }) =>
+        JSON.parse(local.getItem(`folio-mapper-session-${r.tabId}-input`)!).state.textInput,
+    );
+    expect(texts).toContain('older work');
+    expect(texts).toHaveLength(5);
+  });
+
+  it('opens the last session when storage has no room for a second copy', async () => {
+    const tab = await saveSession('x'.repeat(2000));
+    tab.unmount();
+    const used = [...local.data].reduce((n, [k, v]) => n + k.length + v.length, 0);
+    const small = new FakeStorage(used + 500);
+    local.data.forEach((v, k) => small.setItem(k, v));
+    local = small;
+    vi.stubGlobal('localStorage', local);
+    const next = await openTab();
+    expect(next.input.getState().textInput).toBe('x'.repeat(2000));
+    expect(next.mapping.getState().mappingResponse?.items).toHaveLength(1);
+    expect(registry()).toHaveLength(1);
+  });
+
+  it('saves the current session before the picker replaces it', async () => {
+    const other = await saveSession('other');
+    const tab = await saveSession('mine');
+    tab.mapping.getState().setNote(0, 'just typed');
+    const mine = tab.session.getItem('folio-tab-id');
+    act(() => tab.hook.current.handlePickerResume(other.session.getItem('folio-tab-id')!));
+    await act(async () => {});
+    expect(tab.input.getState().textInput).toBe('other');
+    expect(local.getItem(`folio-mapper-session-${mine}-mapping`)).toContain('just typed');
+  });
+
+  it('does not keep the current results when the resumed session has none', async () => {
+    const tab = await saveSession('mine');
+    local.setItem(
+      'folio-mapper-session-textonly-input',
+      JSON.stringify({ state: { screen: 'input', textInput: 'text only' }, version: 0 }),
+    );
+    act(() => tab.hook.current.handlePickerResume('textonly'));
+    await act(async () => {});
+    expect(tab.input.getState().textInput).toBe('text only');
+    expect(tab.mapping.getState().mappingResponse).toBeNull();
+  });
+});

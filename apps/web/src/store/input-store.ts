@@ -1,7 +1,7 @@
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
+import { persist } from 'zustand/middleware';
 import type { ParseResult, Screen } from '@folio-mapper/core';
-import { createDebouncedStorage } from './session-storage';
+import { createSessionStorage } from './session-storage';
 import { INPUT_KEY, tabIdentity } from './tab-identity';
 
 interface InputState {
@@ -23,7 +23,7 @@ interface InputState {
   reset: () => void;
 }
 
-const debouncedStorage = createDebouncedStorage();
+const sessionStorageAdapter = createSessionStorage<Partial<InputState>>();
 
 export const useInputStore = create<InputState>()(
   persist(
@@ -81,7 +81,7 @@ export const useInputStore = create<InputState>()(
     }),
     {
       name: INPUT_KEY,
-      storage: createJSONStorage(() => debouncedStorage),
+      storage: sessionStorageAdapter,
       skipHydration: tabIdentity.isNewTab,
       partialize: (state) => ({
         screen: state.screen,

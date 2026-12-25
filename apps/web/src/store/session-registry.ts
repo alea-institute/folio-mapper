@@ -11,6 +11,8 @@ export interface SessionRecord {
   skipped: number;       // Skipped node count
   sourceFile: string | null;  // Auto-derived display name (filename or null)
   customName?: string | null; // User-supplied name; overrides sourceFile in display
+  /** The session this one was resumed from, as it stood at that moment. */
+  copiedFrom?: { tabId: string; updatedAt: string };
 }
 
 export const REGISTRY_KEY = 'folio-mapper-session-registry';
@@ -37,13 +39,38 @@ export function readRegistry(): SessionRecord[] {
 }
 
 /**
+ * True when a newer session began as an exact copy of this one, and this one has
+ * not changed since. Deleting it loses nothing.
+ */
+function isSuperseded(record: SessionRecord, registry: SessionRecord[]): boolean {
+  return registry.some(
+    (r) =>
+      r.copiedFrom?.tabId === record.tabId && r.copiedFrom.updatedAt === record.updatedAt,
+  );
+}
+
+/**
+ * Delete every superseded session to free space, except the one that owns
+ * `keepKey`. Returns false when there was nothing to delete.
+ */
+export function dropSupersededSessions(keepKey: string): boolean {
+  const registry = readRegistry();
+  const superseded = registry.filter(
+    (r) => isSuperseded(r, registry) && !keepKey.includes(r.tabId),
+  );
+  superseded.forEach((r) => deleteFromRegistry(r.tabId));
+  return superseded.length > 0;
+}
+
+/**
  * Upsert a session record into the registry.
  *
  * D-14: The supplied record already has updatedAt stamped by the caller (the
  *       debounced write path stamps it at write time — Pitfall 3 guard).
- * D-09: After upsert, sort descending by updatedAt and splice off everything
- *       past MAX_SESSIONS. Evicted records have their two namespaced data keys
- *       removed from localStorage.
+ * D-09: After upsert, sort descending by updatedAt and evict down to
+ *       MAX_SESSIONS: superseded copies first, then the oldest sessions.
+ *       Evicted records have their two namespaced data keys removed from
+ *       localStorage.
  *
  * CRITICAL (Pitfall 4): The supplied record's updatedAt is "now" (from the
  * debounced write), so the current tab is always rank 0 and is NEVER evicted.
@@ -64,9 +91,12 @@ export function upsertRegistry(record: SessionRecord): void {
     (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
   );
 
-  // Enforce LRU cap: evict records past MAX_SESSIONS
-  const evicted = registry.splice(MAX_SESSIONS);
-  for (const e of evicted) {
+  // Enforce the cap. Every ordinary new tab resumes a copy of the last session,
+  // so without the superseded check those copies push out the user's other work.
+  while (registry.length > MAX_SESSIONS) {
+    const superseded = registry.filter((r, i) => i > 0 && isSuperseded(r, registry));
+    const e = superseded.pop() ?? registry[registry.length - 1];
+    registry.splice(registry.indexOf(e), 1);
     localStorage.removeItem(`folio-mapper-session-${e.tabId}-mapping`);
     localStorage.removeItem(`folio-mapper-session-${e.tabId}-input`);
   }

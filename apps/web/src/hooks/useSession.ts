@@ -2,37 +2,103 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { SESSION_VERSION, validateSession } from '@folio-mapper/core';
 import type { SessionFile } from '@folio-mapper/core';
 import { useInputStore } from '../store/input-store';
-import { useMappingStore } from '../store/mapping-store';
+import { activeTabId, useMappingStore } from '../store/mapping-store';
 import { useLLMStore } from '../store/llm-store';
-import { tabIdentity, mappingKeyFor, inputKeyFor } from '../store/tab-identity';
-import { readRegistry } from '../store/session-registry';
+import {
+  PLACEHOLDER_TAB_ID,
+  tabIdentity,
+  mappingKeyFor,
+  inputKeyFor,
+} from '../store/tab-identity';
+import { deleteFromRegistry, readRegistry, upsertRegistry } from '../store/session-registry';
+import { flushSessionStorage } from '../store/session-storage';
+
+const PLACEHOLDER_KEYS = [mappingKeyFor(PLACEHOLDER_TAB_ID), inputKeyFor(PLACEHOLDER_TAB_ID)];
+
+/** Point this tab, and both stores, at the storage keys of `tabId`. */
+function setActiveSession(tabId: string): void {
+  sessionStorage.setItem('folio-tab-id', tabId);
+  useMappingStore.persist.setOptions({ name: mappingKeyFor(tabId) });
+  useInputStore.persist.setOptions({ name: inputKeyFor(tabId) });
+}
+
+/**
+ * Give a first-time tab its own identity.
+ *
+ * Without one, every such tab saves to the shared placeholder keys: two tabs
+ * overwrite each other, and the session never reaches the picker. Work that an
+ * earlier version left under those keys moves to the new identity.
+ */
+function claimIdentity(): void {
+  const tabId = crypto.randomUUID();
+  const newKeys = [mappingKeyFor(tabId), inputKeyFor(tabId)];
+  const data = PLACEHOLDER_KEYS.map((key) => localStorage.getItem(key));
+  // removeItem also cancels a write to the placeholder that is still waiting.
+  useMappingStore.persist.getOptions().storage?.removeItem(PLACEHOLDER_KEYS[0]);
+  useInputStore.persist.getOptions().storage?.removeItem(PLACEHOLDER_KEYS[1]);
+  data.forEach((raw, i) => {
+    if (raw !== null) localStorage.setItem(newKeys[i], raw);
+  });
+  setActiveSession(tabId);
+  // An empty update makes both stores save under the new keys, and registers
+  // the session once it holds any work.
+  useMappingStore.setState({});
+  useInputStore.setState({});
+}
+
+/** Copy session data, or move it when the browser has no room for two copies. */
+function copySessionData(srcTabId: string, destTabId: string): void {
+  const pairs = [mappingKeyFor, inputKeyFor].map((keyFor) => ({
+    src: keyFor(srcTabId),
+    dest: keyFor(destTabId),
+    raw: localStorage.getItem(keyFor(srcTabId)),
+  }));
+  const write = () =>
+    pairs.forEach(({ dest, raw }) => {
+      if (raw !== null) localStorage.setItem(dest, raw);
+    });
+  try {
+    write();
+  } catch {
+    pairs.forEach(({ dest }) => localStorage.removeItem(dest));
+    deleteFromRegistry(srcTabId);
+    write();
+  }
+}
 
 /**
  * Adopt an existing session into the current tab under a freshly generated tabId.
  *
  * Shared by the boot auto-resume effect (D-07) and picker-resume (D-07b) so the
- * copy + re-key + rehydrate logic lives in exactly one place (WR-06). Always COPIES
- * under a NEW tabId — never adopts the source id — so no two tabs share an id
- * (Pitfall 5, T-03-06). Stale placeholder keys are cleared so the D-07 pre-resolve
- * namespace never lingers as an orphaned data sink (CR-02).
+ * copy + re-key + rehydrate logic lives in exactly one place (WR-06). Never adopts
+ * the source id, so no two tabs share an id (Pitfall 5, T-03-06).
  */
 function adoptSession(srcTabId: string): void {
-  const newTabId = crypto.randomUUID();
-  sessionStorage.setItem('folio-tab-id', newTabId);
+  if (srcTabId === activeTabId()) return;
+  // Save this tab's own session first; the source may also have just changed.
+  flushSessionStorage();
 
-  const destMapping = mappingKeyFor(newTabId);
-  const destInput = inputKeyFor(newTabId);
-  const mappingData = localStorage.getItem(mappingKeyFor(srcTabId));
-  const inputData = localStorage.getItem(inputKeyFor(srcTabId));
-  if (mappingData) localStorage.setItem(destMapping, mappingData);
-  if (inputData) localStorage.setItem(destInput, inputData);
+  const source = readRegistry().find((r) => r.tabId === srcTabId);
+  const newTabId = crypto.randomUUID();
+  copySessionData(srcTabId, newTabId);
+  if (source) {
+    upsertRegistry({
+      ...source,
+      tabId: newTabId,
+      updatedAt: new Date().toISOString(),
+      copiedFrom: { tabId: srcTabId, updatedAt: source.updatedAt },
+    });
+  }
 
   // Clear any pre-resolve placeholder sink left from the D-07 fallback path.
-  localStorage.removeItem(mappingKeyFor('placeholder'));
-  localStorage.removeItem(inputKeyFor('placeholder'));
+  PLACEHOLDER_KEYS.forEach((key) => localStorage.removeItem(key));
 
-  useMappingStore.persist.setOptions({ name: destMapping });
-  useInputStore.persist.setOptions({ name: destInput });
+  setActiveSession(newTabId);
+  // Rehydration keeps the current values when a key holds no data, so clear them.
+  if (localStorage.getItem(mappingKeyFor(newTabId)) === null) {
+    useMappingStore.getState().resetMapping();
+  }
+  if (localStorage.getItem(inputKeyFor(newTabId)) === null) useInputStore.getState().reset();
   void Promise.all([
     useMappingStore.persist.rehydrate(),
     useInputStore.persist.rehydrate(),
@@ -139,8 +205,16 @@ export function useSession() {
     if (tabIdentity.hasIdentity) return; // D-08: refreshed tab, already hydrated from own keys
 
     // D-07: No identity — auto-resume most-recently-modified session.
+    // Work under the shared placeholder keys has already loaded into this tab, so
+    // it wins over the registry; with no saved sessions either, the tab stays fresh.
     const registry = readRegistry();
-    if (registry.length === 0) return; // No sessions → stay fresh
+    const input = useInputStore.getState();
+    const hasWork =
+      useMappingStore.getState().mappingResponse || input.parseResult || input.textInput;
+    if (hasWork || registry.length === 0) {
+      claimIdentity();
+      return;
+    }
 
     // Registry is already sorted descending by updatedAt (upsertRegistry maintains order).
     // COPY under a fresh tabId so no two tabs share an id (Pitfall 5, T-03-06).
@@ -223,10 +297,15 @@ export function useSession() {
   const clearStores = useCallback(() => {
     useMappingStore.getState().resetMapping();
     useInputStore.getState().reset();
-    const mappingKey = useMappingStore.persist.getOptions().name;
-    const inputKey = useInputStore.persist.getOptions().name;
-    if (mappingKey) localStorage.removeItem(mappingKey);
-    if (inputKey) localStorage.removeItem(inputKey);
+    // The stores' own removeItem also cancels a write that is still waiting.
+    for (const { name, storage } of [
+      useMappingStore.persist.getOptions(),
+      useInputStore.persist.getOptions(),
+    ]) {
+      if (name) storage?.removeItem(name);
+    }
+    const tabId = activeTabId();
+    if (tabId) deleteFromRegistry(tabId);
   }, []);
 
   // D-01/D-03: Open a fresh tab instantly — no confirmation (T-03-07 guard: pathname only)

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
+import { persist } from 'zustand/middleware';
 import type {
   BranchFallbackResult,
   BranchSortMode,
@@ -14,10 +14,10 @@ import type {
   ReviewEntry,
 } from '@folio-mapper/core';
 import { computeScoreCutoff } from '@folio-mapper/core';
-import { createDebouncedStorage } from './session-storage';
+import { createSessionStorage } from './session-storage';
 import { MAPPING_KEY, tabIdentity, PLACEHOLDER_TAB_ID, tabIdFromMappingKey } from './tab-identity';
 import { useInputStore } from './input-store';
-import { upsertRegistry, readRegistry, type SessionRecord } from './session-registry';
+import { deleteFromRegistry, upsertRegistry, readRegistry, type SessionRecord } from './session-registry';
 
 interface MappingState {
   // Data
@@ -151,33 +151,40 @@ function matchesFilter(
   return status === 'pending' && (selections[index]?.length ?? 0) === 0;
 }
 
-const debouncedStorage = createDebouncedStorage({
+const sessionStorageAdapter = createSessionStorage<Partial<MappingState>>({
   onWrite: (name: string) => {
     // CR-01/CR-02: derive the ACTIVE tabId from the live persist key, NOT the
     // module-level tabIdentity.tabId (which is frozen at load). `name` tracks
     // setOptions() re-keying after auto-resume / picker-resume, so the registry
     // pointer always matches the localStorage data keys.
-    const activeTabId = tabIdFromMappingKey(name);
+    const tabId = tabIdFromMappingKey(name);
     // Never register the pre-resolve placeholder key or an unparsable key — that
     // would create a ghost record pointing at non-existent data (CR-02).
-    if (!activeTabId || activeTabId === PLACEHOLDER_TAB_ID) return;
+    if (!tabId || tabId === PLACEHOLDER_TAB_ID) return;
 
     // D-14: updatedAt stamped at debounced-write time (Pitfall 3 guard — NOT on in-memory mutation)
     const state = useMappingStore.getState();
+    const input = useInputStore.getState();
+    // A tab with no work in it is not a session: listing it would take a slot
+    // from a real one.
+    if (!state.mappingResponse && !input.parseResult && !input.textInput) {
+      deleteFromRegistry(tabId);
+      return;
+    }
+
     const completedCount = Object.values(state.nodeStatuses).filter((s) => s === 'completed').length;
     const skippedCount = Object.values(state.nodeStatuses).filter((s) => s === 'skipped').length;
 
     // Preserve createdAt from existing registry entry if present
-    const existing = readRegistry().find((r) => r.tabId === activeTabId);
+    const existing = readRegistry().find((r) => r.tabId === tabId);
     const now = new Date().toISOString();
 
     // WR-01: source display name from the input store (filename, else "Pasted text").
-    const input = useInputStore.getState();
     const sourceFile = input.parseResult?.source_filename
       ?? (input.textInput ? 'Pasted text' : null);
 
     const record: SessionRecord = {
-      tabId: activeTabId,
+      tabId,
       updatedAt: now,
       createdAt: existing?.createdAt ?? now,
       totalNodes: state.totalItems,
@@ -187,6 +194,7 @@ const debouncedStorage = createDebouncedStorage({
       // Preserve any user-supplied custom name — do NOT let the auto-derived
       // sourceFile overwrite it on every debounced write (onWrite-overwrite pitfall).
       customName: existing?.customName ?? null,
+      copiedFrom: existing?.copiedFrom,
     };
     upsertRegistry(record);
   },
@@ -708,7 +716,7 @@ export const useMappingStore = create<MappingState>()(
     }),
     {
       name: MAPPING_KEY,
-      storage: createJSONStorage(() => debouncedStorage),
+      storage: sessionStorageAdapter,
       skipHydration: tabIdentity.isNewTab,
       partialize: (state) => ({
         mappingResponse: state.mappingResponse,
@@ -753,3 +761,8 @@ export const useMappingStore = create<MappingState>()(
     },
   ),
 );
+
+/** The id of the session this tab saves to. It changes when the tab resumes one. */
+export function activeTabId(): string | null {
+  return tabIdFromMappingKey(useMappingStore.persist.getOptions().name ?? '');
+}
