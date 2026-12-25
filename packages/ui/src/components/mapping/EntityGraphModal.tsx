@@ -1,4 +1,5 @@
-import { Suspense, lazy, useCallback, useEffect } from 'react';
+import { Suspense, lazy, useCallback } from 'react';
+import { useDialog } from '../../hooks/useDialog';
 
 const EntityGraph = lazy(() =>
   import('./graph/EntityGraph').then((m) => ({ default: m.EntityGraph })),
@@ -17,14 +18,7 @@ export function EntityGraphModal({
   onNavigateToConcept,
   onClose,
 }: EntityGraphModalProps) {
-  // Escape key closes modal
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  const dialog = useDialog(onClose);
 
   const handleNavigate = useCallback(
     (nodeIriHash: string) => {
@@ -35,7 +29,11 @@ export function EntityGraphModal({
   );
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40">
+    <div
+      {...dialog}
+      aria-label="Entity graph"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 focus:outline-none"
+    >
       <div className="flex h-[97vh] w-[98vw] flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-gray-200 bg-gray-100 px-4 py-2.5">

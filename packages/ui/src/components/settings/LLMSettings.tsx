@@ -4,6 +4,7 @@ import { CLOUD_PROVIDERS, LOCAL_PROVIDERS, MODEL_SPECIFIC_REASONS, PROVIDER_META
 import { ProviderCard, type KeySaveStatus } from './ProviderCard';
 import { LlamafileStatus } from './LlamafileStatus';
 import { LlamafileModelPicker } from './LlamafileModelPicker';
+import { useDialog } from '../../hooks/useDialog';
 
 interface LLMSettingsProps {
   keySaveStatuses?: Partial<Record<LLMProviderType, KeySaveStatus>>;
@@ -120,14 +121,9 @@ export function LLMSettings({
     onClose();
   }, [onClose]);
 
-  // Escape key closes modal
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isSaving) closeModal();
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isSaving, closeModal]);
+  const dialog = useDialog(() => {
+    if (!isSaving) closeModal();
+  });
 
   useEffect(() => {
     fetch('/api/llm/pricing')
@@ -301,7 +297,11 @@ export function LLMSettings({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white shadow-2xl">
+      <div
+        {...dialog}
+        aria-label="LLM provider settings"
+        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white shadow-2xl focus:outline-none"
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
           <h2 className="text-lg font-semibold text-gray-900">LLM Provider Settings</h2>
