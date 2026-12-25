@@ -399,7 +399,9 @@ export function App() {
   useFolioWarmup();
 
   // Trigger mandatory fallback when a branch is set to mandatory and has no candidates
-  const fallbackInFlight = useRef<Set<string>>(new Set());
+  // Searches that run or found nothing. A branch without a match stays empty, so
+  // each visit to the item would otherwise repeat the search, and pay for it.
+  const fallbackDone = useRef<Set<string>>(new Set());
   const { mappingResponse, currentItemIndex, branchStates } = mappingState;
   useEffect(() => {
     if (!mappingResponse || screen !== 'mapping') return;
@@ -412,28 +414,33 @@ export function App() {
       .filter(([name, state]) => state === 'mandatory' && !existingBranchNames.includes(name))
       .map(([name]) => name);
 
-    // Dedupe: only trigger for branches not already in-flight
-    const toFetch = mandatoryMissing.filter(
-      (b) => !fallbackInFlight.current.has(`${currentItemIndex}:${b}`),
-    );
-    if (toFetch.length === 0) return;
-
-    for (const b of toFetch) {
-      fallbackInFlight.current.add(`${currentItemIndex}:${b}`);
-    }
-
     // Build LLM config if available (null in demo sessions → no token cost)
     const llmConfig = resolveLlmConfig(llmState.activeProvider, llmState.configs, isDemoSession);
+
+    // Another model may find what this one did not, so it gets its own try.
+    const searchKey = (branch: string) =>
+      JSON.stringify([
+        currentItemIndex,
+        currentItem.item_text,
+        branch,
+        llmConfig?.provider,
+        llmConfig?.model,
+      ]);
+    const toFetch = mandatoryMissing.filter((b) => !fallbackDone.current.has(searchKey(b)));
+    if (toFetch.length === 0) return;
+    for (const b of toFetch) fallbackDone.current.add(searchKey(b));
 
     loadMandatoryFallback(
       currentItemIndex,
       currentItem.item_text,
-      branchStates,
+      Object.fromEntries(toFetch.map((b) => [b, 'mandatory'])),
       existingBranchNames,
       llmConfig,
-    ).finally(() => {
+    ).then((withoutMatch) => {
+      // A later run or model answer replaces the item and drops its matches, so
+      // only a branch without a match stays remembered.
       for (const b of toFetch) {
-        fallbackInFlight.current.delete(`${currentItemIndex}:${b}`);
+        if (!withoutMatch.includes(b)) fallbackDone.current.delete(searchKey(b));
       }
     });
   }, [
