@@ -13,7 +13,7 @@ import type {
   SuggestionEntry,
   ReviewEntry,
 } from '@folio-mapper/core';
-import { computeScoreCutoff } from '@folio-mapper/core';
+import { computeScoreCutoff, selectedCandidates } from '@folio-mapper/core';
 import { createSessionStorage } from './session-storage';
 import { MAPPING_KEY, tabIdentity, PLACEHOLDER_TAB_ID, tabIdFromMappingKey } from './tab-identity';
 import { useInputStore } from './input-store';
@@ -139,17 +139,16 @@ function carryOverCandidates(
   next: ItemMappingResult,
   hashes: string[],
 ): ItemMappingResult {
-  const present = new Set(next.branch_groups.flatMap((g) => g.candidates.map((c) => c.iri_hash)));
-  const wanted = new Set(hashes.filter((hash) => !present.has(hash)));
-  if (wanted.size === 0) return next;
+  const present = new Set(selectedCandidates(next, hashes).map((c) => c.iri_hash));
+  const missing = selectedCandidates(previous, hashes.filter((hash) => !present.has(hash)));
+  if (missing.length === 0) return next;
 
   const groups = [...next.branch_groups];
-  for (const group of previous.branch_groups) {
-    const kept = group.candidates.filter((c) => wanted.has(c.iri_hash));
-    if (kept.length === 0) continue;
-    const at = groups.findIndex((g) => g.branch === group.branch);
-    if (at >= 0) groups[at] = { ...groups[at], candidates: [...groups[at].candidates, ...kept] };
-    else groups.push({ ...group, candidates: kept });
+  for (const candidate of missing) {
+    const { branch, branch_color } = candidate;
+    const at = groups.findIndex((g) => g.branch === branch);
+    if (at >= 0) groups[at] = { ...groups[at], candidates: [...groups[at].candidates, candidate] };
+    else groups.push({ branch, branch_color, candidates: [candidate] });
   }
   groups.sort((a, b) => a.branch.localeCompare(b.branch));
   return {

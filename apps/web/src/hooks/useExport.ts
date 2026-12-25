@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react';
 import type { ExportConcept, ExportOptions, ExportPreviewRow, ExportRow, ExportTreeData } from '@folio-mapper/core';
-import { EXPORT_FORMATS, fetchExport, fetchExportPreview, fetchExportTreeData } from '@folio-mapper/core';
+import { EXPORT_FORMATS, fetchExport, fetchExportPreview, fetchExportTreeData, selectedCandidates } from '@folio-mapper/core';
 import { useInputStore } from '../store/input-store';
 import { useMappingStore } from '../store/mapping-store';
 import { buildInputHierarchy } from '../lib/input-hierarchy';
@@ -32,22 +32,15 @@ function buildExportRows(): ExportRow[] {
     const selectedHashes = mapping.selections[item.item_index] || [];
     const parseItem = input.parseResult?.items[item.item_index];
 
-    const selectedConcepts: ExportConcept[] = [];
-    for (const group of item.branch_groups) {
-      for (const candidate of group.candidates) {
-        if (selectedHashes.includes(candidate.iri_hash)) {
-          selectedConcepts.push({
-            label: candidate.label,
-            iri: candidate.iri,
-            iri_hash: candidate.iri_hash,
-            branch: candidate.branch,
-            score: candidate.score,
-            definition: candidate.definition,
-            translations: {},
-          });
-        }
-      }
-    }
+    const selectedConcepts: ExportConcept[] = selectedCandidates(item, selectedHashes).map((c) => ({
+      label: c.label,
+      iri: c.iri,
+      iri_hash: c.iri_hash,
+      branch: c.branch,
+      score: c.score,
+      definition: c.definition,
+      translations: {},
+    }));
 
     rows.push({
       item_index: item.item_index,

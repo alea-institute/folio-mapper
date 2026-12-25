@@ -266,7 +266,7 @@ describe('mapping-store', () => {
   describe('background results for items under review', () => {
     const candidate = (hash: string, score: number, branch = 'Area of Law') => ({
       label: hash, iri: `https://folio.openlegalstandard.org/${hash}`, iri_hash: hash, definition: null,
-      synonyms: [], branch, branch_color: '#1A5276', hierarchy_path: [], score,
+      synonyms: [], branch, branch_color: '#1A5276', hierarchy_path: [] as { label: string; iri_hash: string }[], score,
     });
     const item = (index: number, candidates: ReturnType<typeof candidate>[]): ItemMappingResult => {
       const branches = [...new Set(candidates.map((c) => c.branch))];
@@ -301,6 +301,21 @@ describe('mapping-store', () => {
       expect(state.selections[0]).toEqual(['Low']);
       // The chosen candidate stays listed, so an export still contains it.
       expect(hashesOf(0)).toEqual(['Judged', 'Low']);
+    });
+
+    it('keeps the selected parent of a candidate', () => {
+      const store = useMappingStore.getState();
+      const child = {
+        ...candidate('Child', 60),
+        hierarchy_path: [{ label: 'Parent', iri_hash: 'Rparent' }, { label: 'Child', iri_hash: 'Child' }],
+      };
+      store.appendMappingItems([item(0, [child])]);
+      store.toggleCandidate(0, 'Rparent');
+
+      store.appendMappingItems([item(0, [candidate('Judged', 95)])]);
+
+      expect(useMappingStore.getState().selections[0]).toEqual(['Rparent']);
+      expect(hashesOf(0)).toEqual(['Judged', 'Rparent']);
     });
 
     it('keeps a skipped item skipped', () => {

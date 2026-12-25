@@ -1,0 +1,48 @@
+import { expect, it } from 'vitest';
+import type { ItemMappingResult } from '../folio/types';
+import { selectedCandidates } from './selected-candidates';
+
+const path = [
+  { label: 'Area of Law', iri_hash: 'Rroot' },
+  { label: 'Labor and Employment Law', iri_hash: 'Rlabor' },
+  { label: 'Workers Compensation Law', iri_hash: 'Rcomp' },
+];
+const candidate = {
+  label: 'Workers Compensation Law',
+  iri: 'https://folio.openlegalstandard.org/Rcomp',
+  iri_hash: 'Rcomp',
+  definition: 'About injured workers.',
+  synonyms: ['WC'],
+  branch: 'Area of Law',
+  branch_color: '#123456',
+  hierarchy_path: path,
+  score: 64,
+};
+const item = {
+  item_index: 0,
+  item_text: 'Injury',
+  total_candidates: 1,
+  branch_groups: [{ branch: 'Area of Law', branch_color: '#123456', candidates: [candidate] }],
+} as ItemMappingResult;
+
+it('returns a selected parent of a candidate as a concept of its own', () => {
+  expect(selectedCandidates(item, ['Rlabor', 'Rcomp'])).toEqual([
+    candidate,
+    {
+      ...candidate,
+      label: 'Labor and Employment Law',
+      iri: 'https://folio.openlegalstandard.org/Rlabor',
+      iri_hash: 'Rlabor',
+      definition: null,
+      synonyms: [],
+      hierarchy_path: path.slice(0, 2),
+      score: 0,
+    },
+  ]);
+});
+
+it('returns nothing for an unselected item, an unknown hash, or an item without results', () => {
+  expect(selectedCandidates(item, [])).toEqual([]);
+  expect(selectedCandidates(item, ['Rgone'])).toEqual([]);
+  expect(selectedCandidates(undefined, ['Rcomp'])).toEqual([]);
+});
