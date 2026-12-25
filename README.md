@@ -127,7 +127,7 @@ The frontend proxies `/api/*` requests to the backend automatically via Vite.
 ### Test
 
 ```bash
-pnpm test         # Frontend tests (vitest — core + UI + web)
+pnpm test         # Frontend tests (vitest — core + UI + web + desktop)
 pnpm test:api     # Backend tests (pytest)
 ```
 
@@ -172,7 +172,8 @@ folio-mapper/
 │           ├── preload.ts       # Sandboxed IPC bridge
 │           ├── backend-manager.ts   # PyInstaller backend lifecycle
 │           ├── llamafile-manager.ts # Local LLM integration
-│           └── port-finder.ts       # Dynamic port allocation
+│           ├── app-port.ts          # The app's fixed port
+│           └── port-finder.ts       # Free port for the local LLM
 └── backend/                     # FastAPI backend
     ├── app/
     │   ├── main.py              # App factory, CORS, middleware, lifespan
@@ -301,7 +302,9 @@ The desktop app bundles:
 2. **PyInstaller-bundled Python backend** — runs as a local subprocess
 3. **Electron shell** — manages the window, IPC, and lifecycle
 
-On launch, Electron starts the backend on a dynamic port (default 58000), waits for the health check to pass, then loads the frontend. A local auth token secures communication between the frontend and backend.
+On launch, Electron starts the backend, waits for the health check to pass, then loads the frontend. A local auth token secures communication between the frontend and backend.
+
+The first launch picks a port (28473 if free) and later launches reuse it, because the browser engine stores sessions per address. If another program holds the port, the app says so and offers to open without the saved sessions.
 
 ### Llamafile Integration
 

@@ -1,7 +1,8 @@
-import { app, BrowserWindow, ipcMain, safeStorage } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, safeStorage } from "electron";
 import * as path from "path";
 import * as fs from "fs";
 import log from "electron-log";
+import { chooseAppPort } from "./app-port";
 import { BackendManager } from "./backend-manager";
 import { LlamafileManager } from "./llamafile-manager";
 import { findFreePort } from "./port-finder";
@@ -144,10 +145,37 @@ function registerLlamafileIPC(): void {
   });
 }
 
+/** Ask whether to open without the saved sessions. Returns false to quit. */
+async function confirmWithoutSessions(): Promise<boolean> {
+  const { response } = await dialog.showMessageBox({
+    type: "warning",
+    title: "FOLIO Mapper",
+    message: "Your saved sessions are not available right now",
+    detail:
+      "Another program is using the network port that FOLIO Mapper keeps for itself. " +
+      "Your sessions are safe. To see them, quit, close the other program or restart " +
+      "your computer, and open FOLIO Mapper again.",
+    buttons: ["Quit", "Open Without Them"],
+    defaultId: 0,
+    cancelId: 0,
+  });
+  return response === 1;
+}
+
 async function startApp(): Promise<void> {
-  const port = isDev ? 8000 : await findFreePort();
+  let port = 8000;
 
   if (!isDev) {
+    const chosen = await chooseAppPort(path.join(app.getPath("userData"), "app-port.json"));
+    if (!chosen.usual) {
+      log.warn("The app's usual port is taken");
+      if (!(await confirmWithoutSessions())) {
+        app.quit();
+        return;
+      }
+    }
+    port = chosen.port;
+
     backendManager = new BackendManager(port);
     backendManager.start(process.resourcesPath);
 
@@ -171,12 +199,23 @@ async function startApp(): Promise<void> {
   });
 }
 
-app.whenReady().then(() => {
-  startApp().catch((err) => {
-    log.error("Failed to start:", err);
-    app.quit();
+// A second copy would find the port taken and share the first copy's files.
+if (!isDev && !app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
   });
-});
+
+  app.whenReady().then(() => {
+    startApp().catch((err) => {
+      log.error("Failed to start:", err);
+      app.quit();
+    });
+  });
+}
 
 app.on("window-all-closed", () => {
   app.quit();

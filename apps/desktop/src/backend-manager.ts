@@ -33,7 +33,9 @@ export class BackendManager {
     this._localToken = crypto.randomBytes(32).toString("base64url");
     log.info(`Starting backend: ${backendExe} --port ${this.port} --web-dir ${webDir}`);
 
-    this.process = spawn(backendExe, ["--port", String(this.port), "--web-dir", webDir], {
+    // If this app crashes, the backend must exit and free the port for the next launch.
+    const args = ["--port", String(this.port), "--web-dir", webDir, "--exit-with-parent"];
+    this.process = spawn(backendExe, args, {
       stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env, FOLIO_MAPPER_LOCAL_TOKEN: this._localToken },
     });
