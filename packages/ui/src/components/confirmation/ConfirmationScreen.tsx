@@ -9,6 +9,7 @@ interface ConfirmationScreenProps {
   onTreatAsFlat: () => void;
   /** Turns the row that was read as column names into the first item. */
   onIncludeHeaderRow?: () => void;
+  onIncludeTitle?: () => void;
   /** Reads the list again with the items in another column. Absent once the source is gone. */
   onChooseColumn?: (column: number) => void;
   /** Reads the list again from another sheet. Absent once the file is gone. */
@@ -30,6 +31,7 @@ export function ConfirmationScreen({
   onContinue,
   onTreatAsFlat,
   onIncludeHeaderRow,
+  onIncludeTitle,
   onChooseColumn,
   onChooseSheet,
   isLoading,
@@ -78,6 +80,23 @@ export function ConfirmationScreen({
           in the workbook and load it again.
         </p>
       ) : null}
+
+      {result.title && !result.title_is_item && (
+        <div className="mb-4 flex items-center gap-3 rounded border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
+          <p className="min-w-0 flex-1 break-words">
+            We left out the title above the table: <strong>{result.title}</strong>
+          </p>
+          {onIncludeTitle && (
+            <button
+              type="button"
+              className="shrink-0 rounded border border-gray-300 bg-white px-2 py-1 font-medium hover:bg-gray-100 disabled:opacity-50"
+              onClick={onIncludeTitle}
+            >
+              Include title as an item
+            </button>
+          )}
+        </div>
+      )}
 
       {headers.length > 0 && (
         <div className="mb-4 flex items-center gap-3 rounded border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">

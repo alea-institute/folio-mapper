@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { ParseResult, Screen } from '@folio-mapper/core';
+import type { ParseItem, ParseResult, Screen } from '@folio-mapper/core';
 import { createSessionStorage } from './session-storage';
 import { forgetCopySource } from './session-registry';
 import { INPUT_KEY, tabIdentity } from './tab-identity';
@@ -22,12 +22,18 @@ interface InputState {
   goToInput: () => void;
   treatAsFlatList: () => void;
   includeHeaderRow: () => void;
+  includeTitle: () => void;
   reset: () => void;
 }
 
 const forgetSource = () => forgetCopySource(useInputStore.persist.getOptions().name);
 
 const sessionStorageAdapter = createSessionStorage<Partial<InputState>>();
+
+const insertItem = (items: ParseItem[], at: number, text: string): ParseItem[] =>
+  [...items.slice(0, at), { text, index: at, ancestry: [] }, ...items.slice(at)].map(
+    (item, index) => ({ ...item, index }),
+  );
 
 export const useInputStore = create<InputState>()(
   persist(
@@ -84,10 +90,27 @@ export const useInputStore = create<InputState>()(
         const text = headers?.[parseResult?.label_column ?? 0] || headers?.find(Boolean);
         if (!parseResult || parseResult.format !== 'flat' || !text) return;
 
-        const items = [{ text, index: 0, ancestry: [] }, ...parseResult.items].map(
-          (item, index) => ({ ...item, index }),
-        );
+        // The header row stands below the title.
+        const at = parseResult.title_is_item ? 1 : 0;
+        const items = insertItem(parseResult.items, at, text);
         set({ parseResult: { ...parseResult, headers: null, items, total_items: items.length } });
+      },
+
+      includeTitle: () => {
+        const { parseResult } = get();
+        if (!parseResult?.title || parseResult.title_is_item) return;
+
+        const { title, hierarchy } = parseResult;
+        const items = insertItem(parseResult.items, 0, title);
+        set({
+          parseResult: {
+            ...parseResult,
+            title_is_item: true,
+            hierarchy: hierarchy && [{ label: title, depth: 0, children: [] }, ...hierarchy],
+            items,
+            total_items: items.length,
+          },
+        });
       },
 
       reset: () =>

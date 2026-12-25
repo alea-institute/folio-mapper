@@ -7,13 +7,14 @@ from collections.abc import Iterable, Sequence
 from contextlib import closing
 from itertools import islice
 from pathlib import Path
+from typing import NamedTuple
 from xml.etree.ElementTree import iterparse
 from zipfile import BadZipFile
 from zlib import error as ZlibError
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.chartsheet import Chartsheet
-from openpyxl.utils import get_column_letter
+from openpyxl.utils import get_column_letter, range_boundaries
 from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 
@@ -67,6 +68,25 @@ def detect_headers(rows: list[list[str]]) -> tuple[list[str] | None, list[list[s
     return None, rows
 
 
+def _split_title(rows: list[list[str]], *, merged: bool = False) -> tuple[str | None, list[list[str]]]:
+    """Take a title off the top of a table: one cell, then a header row with several.
+
+    A lone cell can also be the first item, so it counts as a title only when a blank row
+    sets it apart, or when the workbook merges it across columns.
+    """
+    filled = [i for i, row in enumerate(rows) if any(cell.strip() for cell in row)][:2]
+    if len(filled) < 2:
+        return None, rows
+    first, second = filled
+    title = [cell.strip() for cell in rows[first] if cell.strip()]
+    if len(title) > 1 or not (merged or second > first + 1):
+        return None, rows
+    table = rows[second:]
+    if detect_headers(table)[0] is None:
+        return None, rows
+    return title[0], table
+
+
 def _starts_with_numbered_row(rows: list[list[str]]) -> bool:
     """True if the first row opens with an identifier like every row below it.
 
@@ -100,6 +120,7 @@ def parse_tabular(
     infer_headers: bool = True,
     headers: list[str] | None = None,
     column: int | None = None,
+    title: str | None = None,
 ) -> ParseResult:
     """Extract tabular items, inferring headers when the caller requests it.
 
@@ -113,6 +134,8 @@ def parse_tabular(
             source_filename=filename,
         )
 
+    if infer_headers and title is None:
+        title, rows = _split_title(rows)
     first_meaningful_row = 0
     data_rows = rows
     if infer_headers:
@@ -133,6 +156,7 @@ def parse_tabular(
             result.raw_preview = rows[:5]
         if any(sum(bool(cell.strip()) for cell in row) > 1 for row in data_rows):
             result.columns = _column_names(data_rows, headers)
+        result.title = title
         return result
 
     columns = _filled_columns(data_rows)
@@ -163,6 +187,7 @@ def parse_tabular(
         raw_preview=raw_preview,
         columns=_column_names(data_rows, headers) if len(columns) > 1 else None,
         label_column=label_column if len(columns) > 1 else None,
+        title=title,
     )
 
 
@@ -334,6 +359,16 @@ def _read_csv(content: bytes, delimiter: str = ",") -> list[list[str]]:
         raise ValueError(f"Invalid {file_type}{location}: {exc}.") from exc
 
 
+class _Sheet(NamedTuple):
+    """The rows of one worksheet, and what the user should know about it."""
+
+    rows: list[list[str]]
+    sheets: list[str] = []  # Every visible worksheet.
+    name: str | None = None
+    hidden_columns: list[str] = []
+    title: str | None = None
+
+
 def _hidden_columns(sheet: ReadOnlyWorksheet) -> set[int]:
     """Return the positions of hidden columns, which the reader does not expose.
 
@@ -349,6 +384,26 @@ def _hidden_columns(sheet: ReadOnlyWorksheet) -> set[int]:
                 first, last = int(element.get("min")), int(element.get("max"))
                 hidden.update(range(first - 1, min(last, MAX_COLUMNS)))
     return hidden
+
+
+def _has_merged_title(sheet: ReadOnlyWorksheet, rows: list[list[str]]) -> bool:
+    """True if the first filled row holds one cell, merged across columns.
+
+    The reader does not expose merged cells. They stand in the sheet's file after the rows.
+    """
+    first = next((i for i, row in enumerate(rows) if any(cell.strip() for cell in row)), None)
+    if first is None or sum(bool(cell.strip()) for cell in rows[first]) > 1:
+        return False
+    with closing(sheet._get_source()) as source:
+        for _, element in iterparse(source):
+            tag = element.tag.rpartition("}")[2]
+            if tag == "mergeCell":
+                left, top, right, bottom = range_boundaries(element.get("ref"))
+                if top == bottom == first + 1 and right > left:
+                    return True
+            elif tag == "row":
+                element.clear()
+    return False
 
 
 def _split_hidden(rows: list[list[str]], hidden: set[int]) -> tuple[list[list[str]], list[str]]:
@@ -368,11 +423,10 @@ def _visible_sheets(workbook: Workbook) -> list[str]:
     return [sheet.title for sheet in workbook.worksheets if sheet.sheet_state == "visible"]
 
 
-def _read_excel(content: bytes, sheet_name: str | None = None) -> tuple[list[list[str]], list[str], str | None, list[str]]:
+def _read_excel(content: bytes, sheet_name: str | None = None) -> _Sheet:
     """Read rows from one worksheet of an Excel file: the named one, or the open one.
 
-    Also returns the names of the visible worksheets, the name of the one read, and the
-    names of its hidden columns, which are left out.
+    Hidden columns are left out.
     """
     try:
         with io.BytesIO(content) as source, closing(
@@ -382,7 +436,7 @@ def _read_excel(content: bytes, sheet_name: str | None = None) -> tuple[list[lis
                 raise _MissingSheetError(f"This workbook has no sheet “{sheet_name}”.")
             sheet = workbook.active if sheet_name is None else workbook[sheet_name]
             if sheet is None:
-                return [], [], None, []
+                return _Sheet([])
             if isinstance(sheet, Chartsheet):
                 raise _ActiveChartsheetError(
                     "The active Excel tab is a chart sheet. Activate a worksheet, "
@@ -391,10 +445,12 @@ def _read_excel(content: bytes, sheet_name: str | None = None) -> tuple[list[lis
             # Trust the cells, not the saved sheet size, which can cover blank columns.
             sheet.reset_dimensions()
             rows = _collect_rows(sheet.iter_rows(values_only=True))
+            # The title comes off first, because it can stand in a hidden column.
+            title, rows = _split_title(rows, merged=_has_merged_title(sheet, rows))
             rows, left_out = _split_hidden(rows, _hidden_columns(sheet))
             width = max((len(row) for row in rows), default=0)
             rows = [row + [""] * (width - len(row)) for row in rows]
-            return rows, _visible_sheets(workbook), sheet.title, left_out
+            return _Sheet(rows, _visible_sheets(workbook), sheet.title, left_out, title)
     except (_DimensionError, _ActiveChartsheetError, _MissingSheetError):
         raise
     except (
@@ -438,13 +494,15 @@ def parse_file(
         raise ValueError(f"File too large. Maximum size is {MAX_FILE_SIZE // (1024*1024)}MB.")
 
     if ext == ".xlsx":
-        rows, sheets, used, left_out = _read_excel(content, sheet)
-        result = parse_tabular(rows, filename=filename, column=column)
+        read = _read_excel(content, sheet)
+        result = parse_tabular(
+            read.rows, filename=filename, column=column, title=read.title
+        )
         if sheet is not None and not result.items:
             raise ValueError(f"The sheet “{sheet}” has no items.")
-        if len(sheets) > 1:
-            result.sheets, result.sheet = sheets, used
-        result.hidden_columns = left_out or None
+        if len(read.sheets) > 1:
+            result.sheets, result.sheet = read.sheets, read.name
+        result.hidden_columns = read.hidden_columns or None
         return result
     if ext == ".csv":
         rows = _read_csv(content, delimiter=",")

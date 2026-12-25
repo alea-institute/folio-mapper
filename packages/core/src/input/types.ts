@@ -30,6 +30,10 @@ export interface ParseResult {
   sheet?: string | null;
   /** Names of hidden workbook columns, which are left out. */
   hidden_columns?: string[] | null;
+  /** A title above the table, which is not an item unless the user says so. */
+  title?: string | null;
+  /** Set once the user has included the title as the first item. */
+  title_is_item?: boolean;
 }
 
 export type Screen = 'input' | 'confirming' | 'mapping';
