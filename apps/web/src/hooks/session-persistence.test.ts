@@ -72,7 +72,8 @@ async function openTab(session = new FakeStorage()) {
 
 type Tab = Awaited<ReturnType<typeof openTab>>;
 
-const saveInterval = () => act(() => void vi.advanceTimersByTime(5000));
+/** One interval, and time for the save itself, which runs in short slices. */
+const saveInterval = () => act(() => void vi.advanceTimersByTime(6000));
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -84,6 +85,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('tab identity', () => {
@@ -236,6 +238,62 @@ describe('autosave', () => {
     // Lone surrogates and control characters do not survive in all of them.
     const unsafe = [...raw].filter((c) => c < ' ' || (c >= '\ud800' && c <= '\udfff'));
     expect(unsafe).toEqual([]);
+  });
+
+  it('lets the page work while it saves a long list', async () => {
+    const tab = await openTab();
+    tab.mapping.getState().startMapping(longList(400));
+    const turns: number[] = [];
+    while (vi.getTimerCount() > 0) {
+      const start = performance.now();
+      vi.advanceTimersToNextTimer();
+      turns.push(performance.now() - start);
+    }
+    const total = turns.reduce((sum, ms) => sum + ms, 0);
+    expect(Math.max(...turns)).toBeLessThan(total / 3);
+  });
+
+  it('keeps a change made during a save, also when the page closes', async () => {
+    for (const end of [saveInterval, () => window.dispatchEvent(new Event('pagehide'))]) {
+      const tab = await openTab();
+      tab.mapping.getState().startMapping(longList(200));
+      vi.advanceTimersByTime(5000);
+      tab.mapping.getState().setNote(0, 'late');
+      end();
+      const { mapping } = await openTab(tab.session);
+      expect(mapping.getState().notes[0]).toBe('late');
+      expect(mapping.getState().mappingResponse?.items).toHaveLength(200);
+    }
+  });
+
+  it('saves in one go while the page is hidden, where browsers slow timers down', async () => {
+    const tab = await openTab();
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    tab.mapping.getState().startMapping(longList(400));
+    vi.advanceTimersByTime(5000);
+    expect(vi.getTimerCount()).toBe(0);
+    const { mapping } = await openTab(tab.session);
+    expect(mapping.getState().mappingResponse?.items).toHaveLength(400);
+  });
+
+  it('saves again after a save that failed with an error', async () => {
+    const { createSessionStorage } = await import('../store/session-storage');
+    const storage = createSessionStorage<object>();
+    void storage.setItem('list', { state: { mappingResponse: { items: [{}] } } });
+    expect(() => vi.advanceTimersByTime(6000)).toThrow();
+    void storage.setItem('list', { state: { mappingResponse: longList(3) } });
+    saveInterval();
+    expect(local.getItem('list')).toContain('Item 2');
+  });
+
+  it('does not bring back a session that was removed during a save', async () => {
+    const { createSessionStorage } = await import('../store/session-storage');
+    const storage = createSessionStorage<object>();
+    void storage.setItem('gone', { state: { mappingResponse: longList(200) } });
+    vi.advanceTimersByTime(5000);
+    storage.removeItem('gone');
+    saveInterval();
+    expect(local.getItem('gone')).toBeNull();
   });
 
   it('saves an ordinary list as readable text', async () => {
