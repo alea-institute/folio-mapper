@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from slowapi import _rate_limit_exceeded_handler
@@ -23,6 +24,7 @@ from app.routers.parse import router as parse_router
 from app.routers.pipeline import router as pipeline_router
 from app.routers.pricing import router as pricing_router
 from app.routers.synthetic import router as synthetic_router
+from app.services.folio_service import OntologyUnavailableError
 from app.services.local_auth import get_or_create_token
 
 
@@ -55,6 +57,19 @@ app = FastAPI(title="FOLIO Mapper API", version="0.1.0", lifespan=lifespan)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)
+
+
+# --- Ontology loading ---
+@app.exception_handler(OntologyUnavailableError)
+async def ontology_unavailable(request: Request, exc: OntologyUnavailableError) -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": "The FOLIO ontology could not load. "
+            "Check the internet connection and try again."
+        },
+    )
+
 
 # --- CORS (Finding 5) ---
 cors_origins = os.environ.get("CORS_ORIGINS", "http://localhost:5173").split(",")

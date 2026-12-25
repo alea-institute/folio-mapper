@@ -8,7 +8,11 @@ import re
 from folio import FOLIO
 
 from app.models.export_models import ExportConcept, ExportRequest, ExportRow, HierarchyPathEntryDict
-from app.services.folio_service import get_branch_for_class, get_folio
+from app.services.folio_service import (
+    OntologyUnavailableError,
+    get_branch_for_class,
+    get_folio,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -134,21 +138,22 @@ def enrich_concept(
 
 
 def _enrich_direct_concept(
-    folio: FOLIO, concept: ExportConcept, source_text: str,
+    folio: FOLIO | None, concept: ExportConcept, source_text: str,
 ) -> ExportConcept:
-    try:
-        enriched = enrich_concept(
-            folio,
-            concept.iri_hash,
-            score=concept.score,
-            is_mapped=True,
-            mapping_source_text=source_text,
-            relationship="direct",
-        )
-        if enriched is not None:
-            return enriched
-    except Exception:
-        logger.exception("enrich_concept failed for %s", concept.iri_hash)
+    if folio is not None:
+        try:
+            enriched = enrich_concept(
+                folio,
+                concept.iri_hash,
+                score=concept.score,
+                is_mapped=True,
+                mapping_source_text=source_text,
+                relationship="direct",
+            )
+            if enriched is not None:
+                return enriched
+        except Exception:
+            logger.exception("enrich_concept failed for %s", concept.iri_hash)
     return concept.model_copy(update={
         "is_mapped": True,
         "mapping_source_text": source_text,
@@ -156,8 +161,8 @@ def _enrich_direct_concept(
     })
 
 
-def _enrich_mapped_only(request: ExportRequest, folio: FOLIO) -> ExportRequest:
-    """Enrich each mapped concept with full metadata."""
+def _enrich_mapped_only(request: ExportRequest, folio: FOLIO | None) -> ExportRequest:
+    """Enrich each mapped concept with full metadata, if the ontology is available."""
     new_rows: list[ExportRow] = []
     for row in request.rows:
         enriched_concepts = [
@@ -332,7 +337,10 @@ def _build_full_ontology(request: ExportRequest, folio: FOLIO) -> ExportRequest:
 
 def collect_ancestor_metadata(concepts: list[ExportConcept]) -> dict[str, dict]:
     """Collect and enrich ancestor nodes from hierarchy_path_entries not in the concepts list."""
-    folio = get_folio()
+    try:
+        folio = get_folio()
+    except OntologyUnavailableError:
+        return {}
     concept_hashes: set[str] = set()
     ancestor_hashes: set[str] = set()
 
@@ -358,7 +366,14 @@ def collect_ancestor_metadata(concepts: list[ExportConcept]) -> dict[str, dict]:
 def expand_scope(request: ExportRequest) -> ExportRequest:
     """Dispatch to the appropriate scope expansion strategy."""
     scope = request.options.export_scope
-    folio = get_folio()
+    try:
+        folio = get_folio()
+    except OntologyUnavailableError:
+        # The request already holds each mapped concept, so finished work still exports.
+        # Other concepts and translations exist only in the ontology.
+        if scope != "mapped_only" or request.options.languages:
+            raise
+        return _enrich_mapped_only(request, None)
 
     if scope == "mapped_with_related":
         return _enrich_mapped_with_related(request, folio)
