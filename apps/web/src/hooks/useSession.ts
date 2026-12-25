@@ -171,16 +171,22 @@ export function loadSessionFromObject(data: unknown, onAccepted?: () => void): S
   onAccepted?.();
 
   const inputStore = useInputStore.getState();
-  if (session.text_input) inputStore.setTextInput(session.text_input);
-  if (session.parse_result) inputStore.setParseResult(session.parse_result);
+  // Set the empty parts too. What the previous session left behind would mix
+  // with the loaded one, and the next save would keep the mixture.
+  inputStore.setTextInput(session.text_input ?? '');
+  inputStore.setSelectedFile(null);
+  inputStore.setParseResult(session.parse_result ?? null);
   if (session.screen) inputStore.setScreen(session.screen);
 
   const mappingStore = useMappingStore.getState();
+  mappingStore.resetMapping();
+  mappingStore.setTopN(mappingStore.defaultTopN);
   if (session.mapping_response) {
     mappingStore.setMappingResponse(session.mapping_response);
 
     useMappingStore.setState({
-      currentItemIndex: session.current_position,
+      currentItemIndex: session.current_position ?? 0,
+      loadedItemCount: session.mapping_response.items.filter(Boolean).length,
       selections: session.selections ?? {},
       nodeStatuses: session.node_statuses ?? {},
       notes: session.notes ?? {},
