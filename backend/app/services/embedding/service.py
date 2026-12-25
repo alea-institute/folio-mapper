@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import threading
@@ -57,13 +58,14 @@ def _create_provider(config: EmbeddingConfig):
 
 
 def _compute_owl_hash(folio) -> str:
-    """Compute a hash of the FOLIO ontology for cache keying."""
-    # Use number of classes + a sample of IRIs as a fingerprint
-    classes = folio.classes
-    n = len(classes)
-    sample_iris = [classes[i].iri for i in range(0, n, max(1, n // 20))]
-    content = f"{n}:{','.join(sample_iris)}"
-    return hashlib.sha256(content.encode()).hexdigest()[:16]
+    """Compute a hash of all that the index is built from: order, IRI, label, definition.
+
+    The index stores vectors by position, so one moved concept shifts the rest.
+    """
+    digest = hashlib.sha256()
+    for c in folio.classes:
+        digest.update(json.dumps([c.iri, c.label, c.definition]).encode())
+    return digest.hexdigest()[:16]
 
 
 def build_embedding_index(config: EmbeddingConfig | None = None) -> None:
