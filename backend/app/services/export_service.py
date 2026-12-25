@@ -195,7 +195,8 @@ def generate_excel(request: ExportRequest) -> bytes:
 
 def generate_json(request: ExportRequest) -> bytes:
     now = datetime.now(timezone.utc).isoformat()
-    scope = request.options.export_scope
+    options = request.options
+    scope = options.export_scope
 
     def _concept_dict(c: ExportConcept) -> dict:
         d: dict = {
@@ -214,10 +215,24 @@ def generate_json(request: ExportRequest) -> bytes:
             "notes": c.notes,
             "deprecated": c.deprecated,
         }
+        if not options.include_confidence:
+            del d["score"]
         if scope != "mapped_only":
             d["is_mapped"] = c.is_mapped
             d["relationship"] = c.relationship
             d["mapping_source_text"] = c.mapping_source_text
+        return d
+
+    def _row_dict(row: ExportRow) -> dict:
+        d: dict = {
+            "source": row.source_text,
+            "ancestry": row.ancestry,
+            "status": row.status,
+            "note": row.note,
+            "concepts": [_concept_dict(c) for c in row.selected_concepts],
+        }
+        if not options.include_notes:
+            del d["note"]
         return d
 
     data = {
@@ -225,16 +240,7 @@ def generate_json(request: ExportRequest) -> bytes:
         "source_file": request.source_file,
         "total_items": len(request.rows),
         "export_scope": scope,
-        "mappings": [
-            {
-                "source": row.source_text,
-                "ancestry": row.ancestry,
-                "status": row.status,
-                "note": row.note,
-                "concepts": [_concept_dict(c) for c in row.selected_concepts],
-            }
-            for row in request.rows
-        ],
+        "mappings": [_row_dict(row) for row in request.rows],
     }
     return json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8")
 

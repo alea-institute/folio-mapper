@@ -172,6 +172,15 @@ def test_json_produces_valid_structure():
     assert mapping["concepts"][0]["label"] == "Criminal Law"
 
 
+def test_json_leaves_out_what_the_user_deselects():
+    options = _make_options(format="json", include_notes=False, include_confidence=False)
+    mapping = json.loads(generate_json(_make_request(options=options)))["mappings"][0]
+    assert "note" not in mapping
+    assert "score" not in mapping["concepts"][0]
+    assert mapping["source"] == "DUI Defense"
+    assert mapping["concepts"][0]["label"] == "Criminal Law"
+
+
 # --- RDF/Turtle tests ---
 
 
