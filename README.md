@@ -316,7 +316,7 @@ The desktop app supports [Llamafile](https://github.com/Mozilla-Ocho/llamafile) 
 # Build the web frontend
 pnpm build
 
-# Build the desktop app (requires Python .venv with PyInstaller)
+# Build the desktop app (requires uv and backend/.venv; see Install)
 pnpm build:desktop
 
 # Or use the build script directly
