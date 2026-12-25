@@ -25,6 +25,7 @@ export function IriDisplay({ iri, iriHash }: IriDisplayProps) {
             onClick={() => setExpanded(false)}
             className="shrink-0 text-gray-400 hover:text-gray-600"
             title="Collapse"
+            aria-label="Collapse IRI"
           >
             &#9662;
           </button>
@@ -50,6 +51,7 @@ export function IriDisplay({ iri, iriHash }: IriDisplayProps) {
             onClick={() => setExpanded(true)}
             className="text-gray-400 hover:text-gray-600"
             title="Expand IRI"
+            aria-label="Expand IRI"
           >
             &#9656;
           </button>

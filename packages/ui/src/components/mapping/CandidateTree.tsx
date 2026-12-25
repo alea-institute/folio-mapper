@@ -361,6 +361,8 @@ function HierarchyNodeComponent({
             type="button"
             onClick={(e) => { e.stopPropagation(); toggleCollapse(pathKey); }}
             className={`shrink-0 text-xs ${isSelected ? 'text-gray-300' : 'text-gray-500'}`}
+            aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${node.label}`}
+            aria-expanded={!isCollapsed}
           >
             {isCollapsed ? '\u25B6' : '\u25BC'}
           </button>
@@ -370,6 +372,7 @@ function HierarchyNodeComponent({
             onChange={() => onToggleCandidate(node.candidate!.iri_hash)}
             onClick={(e) => e.stopPropagation()}
             className="h-3.5 w-3.5 shrink-0 rounded border-gray-300"
+            aria-label={node.label}
           />
           <span className="flex min-w-0 flex-1 items-center gap-2">
             <span className="truncate font-medium">{node.label}</span>
@@ -412,6 +415,8 @@ function HierarchyNodeComponent({
           type="button"
           onClick={(e) => { e.stopPropagation(); toggleCollapse(pathKey); }}
           className={`shrink-0 text-xs ${isSelected ? 'text-gray-300' : 'text-gray-400'}`}
+          aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${node.label}`}
+          aria-expanded={!isCollapsed}
         >
           {isCollapsed ? '\u25B6' : '\u25BC'}
         </button>
@@ -422,6 +427,7 @@ function HierarchyNodeComponent({
             onChange={() => onToggleCandidate(nodeIriHash)}
             onClick={(e) => e.stopPropagation()}
             className="h-3.5 w-3.5 shrink-0 rounded border-gray-300"
+            aria-label={node.label}
           />
         )}
         <span className="min-w-0 flex-1 text-left">
@@ -488,6 +494,7 @@ function CandidateLeaf({
         onChange={() => onToggleCandidate(candidate.iri_hash)}
         onClick={(e) => e.stopPropagation()}
         className="h-3.5 w-3.5 shrink-0 rounded border-gray-300"
+        aria-label={node.label}
       />
       <span className="flex min-w-0 flex-1 items-center gap-2">
         <span className="truncate font-medium">{candidate.label}</span>

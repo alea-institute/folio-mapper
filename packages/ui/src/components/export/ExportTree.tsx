@@ -311,6 +311,8 @@ function ExportTreeNode({
             type="button"
             onClick={(e) => { e.stopPropagation(); toggleCollapse(pathKey); }}
             className="shrink-0 text-xs text-gray-400"
+            aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${node.label}`}
+            aria-expanded={!isCollapsed}
           >
             {isCollapsed ? '\u25B6' : '\u25BC'}
           </button>
@@ -352,6 +354,8 @@ function ExportTreeNode({
             type="button"
             onClick={(e) => { e.stopPropagation(); toggleCollapse(pathKey); }}
             className="shrink-0 text-xs text-gray-400"
+            aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${node.label}`}
+            aria-expanded={!isCollapsed}
           >
             {isCollapsed ? '\u25B6' : '\u25BC'}
           </button>

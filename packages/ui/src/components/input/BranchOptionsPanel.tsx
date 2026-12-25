@@ -54,6 +54,7 @@ export function BranchOptionsPanel({
         <div className="flex items-center gap-2 text-xs text-gray-500">
           <span>Sort:</span>
           <select
+            aria-label="Sort"
             value={branchSortMode === 'custom' ? 'default' : branchSortMode}
             onChange={(e) => onSetBranchSortMode(e.target.value as BranchSortMode)}
             className="rounded border border-gray-200 bg-white px-1.5 py-0.5 text-xs text-gray-600"
