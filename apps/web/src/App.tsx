@@ -5,7 +5,7 @@ import {
   removeEncryptedKey, clearVault, clearDeviceKey,
   triggerOWLUpdateCheck, forceOWLUpdate,
 } from '@folio-mapper/core';
-import type { SuggestionEntry, ReviewEntry, InputHierarchyNode, HierarchyNode, LLMProviderType } from '@folio-mapper/core';
+import type { SuggestionEntry, ReviewEntry, LLMProviderType } from '@folio-mapper/core';
 import {
   AppShell,
   InputScreen,
@@ -38,6 +38,7 @@ import {
   detectStalePreset,
 } from './exemplar/demos';
 import { loadSessionFromObject } from './hooks/useSession';
+import { buildInputHierarchy } from './lib/input-hierarchy';
 import { resolveLlmConfig } from './lib/llm-config';
 import { tabIdentity } from './store/tab-identity';
 import { readRegistry, deleteFromRegistry, renameSession } from './store/session-registry';
@@ -310,31 +311,7 @@ export function App() {
   const [showMappingsView, setShowMappingsView] = useState(false);
 
   // Build input hierarchy for MappingsView
-  const inputHierarchy: InputHierarchyNode[] | null = (() => {
-    if (!parseResult) return null;
-    const { hierarchy, items } = parseResult;
-    if (hierarchy) {
-      const itemMap = new Map<string, number>();
-      for (const item of items) {
-        itemMap.set(item.text, item.index);
-      }
-      function convert(node: HierarchyNode): InputHierarchyNode {
-        return {
-          label: node.label,
-          depth: node.depth,
-          item_index: itemMap.get(node.label) ?? null,
-          children: node.children.map(convert),
-        };
-      }
-      return hierarchy.map(convert);
-    }
-    return items.map((item) => ({
-      label: item.text,
-      depth: 0,
-      item_index: item.index,
-      children: [],
-    }));
-  })();
+  const inputHierarchy = buildInputHierarchy(parseResult);
 
   const handleSuggestToFolio = useCallback(() => {
     const { mappingResponse, currentItemIndex, notes } = mappingState;
