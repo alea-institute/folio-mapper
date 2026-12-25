@@ -6,7 +6,7 @@
     "dev:api": "cd backend && .venv/bin/uvicorn app.main:app --reload --port 58000",
     "dev": "concurrently \"pnpm dev:api\" \"pnpm dev:web\"",
     "build": "pnpm --filter @folio-mapper/web build",
-    "test": "pnpm --filter './packages/*' test && pnpm --filter @folio-mapper/web test",
+    "test": "pnpm --filter './packages/*' test && pnpm --filter @folio-mapper/web test && pnpm --filter @folio-mapper/desktop test",
     "test:api": "cd backend && .venv/bin/python -m pytest tests/ -v",
     "test:browser": "pnpm build && playwright test",
     "typecheck": "pnpm -r --stream --if-present run typecheck && pnpm typecheck:browser",
