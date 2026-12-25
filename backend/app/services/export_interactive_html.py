@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import html as html_mod
-import json
 
 from app.models.export_models import ExportRequest, InputHierarchyNode
 from app.services.branch_config import get_branch_color
 from app.services.export_scope import ONTOLOGY_ROW_STATUS
 from app.services.folio_service import OntologyUnavailableError, build_entity_graph
+from app.services.script_json import json_for_script
 
 
 def _html_escape(s: str) -> str:
@@ -111,10 +111,10 @@ def generate_interactive_html(request: ExportRequest) -> str:
     # Pre-compute entity graphs for each unique concept
     graph_data = _build_graph_data(list(concept_metadata.keys()))
 
-    input_json = json.dumps(input_data, ensure_ascii=False).replace("</", "<\\/")
-    mapping_json = json.dumps(mapping_data, ensure_ascii=False).replace("</", "<\\/")
-    metadata_json = json.dumps(concept_metadata, ensure_ascii=False).replace("</", "<\\/")
-    graph_json = json.dumps(graph_data, ensure_ascii=False).replace("</", "<\\/")
+    input_json = json_for_script(input_data)
+    mapping_json = json_for_script(mapping_data)
+    metadata_json = json_for_script(concept_metadata)
+    graph_json = json_for_script(graph_data)
 
     return f"""<div id="interactive-section">
 <style>

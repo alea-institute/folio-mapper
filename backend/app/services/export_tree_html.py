@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import json
-
 from app.models.export_models import ExportConcept
+from app.services.script_json import json_for_script
 
 
 def _html_escape(s: str) -> str:
@@ -265,7 +264,7 @@ details:not([open]) > summary .tree-toggle { display: inline-block; transform: r
     parts.append('</div>')  # tree-container
 
     # Metadata JSON block
-    parts.append(f'<script type="application/json" id="tree-metadata">{json.dumps(metadata)}</script>')
+    parts.append(f'<script type="application/json" id="tree-metadata">{json_for_script(metadata)}</script>')
 
     # Vanilla JS for interactivity
     parts.append("""<script>
