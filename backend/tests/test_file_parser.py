@@ -9,8 +9,8 @@ from xml.etree.ElementTree import ParseError
 from zipfile import ZipFile
 
 import pytest
-from openpyxl import Workbook
-from openpyxl.styles import Font
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Font
 from openpyxl.chart import BarChart, Reference
 
 from app.services import file_parser
@@ -376,6 +376,7 @@ def test_parse_at_tabular_dimension_limits(extension, monkeypatch):
         "sheet": None,
         "hidden_columns": None,
         "title": None,
+        "indented": False,
     }
 
 
@@ -669,3 +670,52 @@ def test_a_title_over_a_hidden_column_is_not_its_name():
 
     assert [item.text for item in result.items] == ["Bankruptcy", "Tax Law"]
     assert (result.title, result.hidden_columns) == ("Practice Areas", ["ID"])
+
+
+def _indented_workbook(rows, indents, column=1):
+    workbook = Workbook()
+    for number, (row, indent) in enumerate(zip(rows, indents), start=1):
+        workbook.active.append(row)
+        if indent:
+            workbook.active.cell(number, column).alignment = Alignment(indent=indent)
+    with BytesIO() as buffer:
+        workbook.save(buffer)
+        return buffer.getvalue()
+
+
+OUTLINE = ["Litigation", "Appeals", "Class Actions", "Securities", "Corporate", "Mergers"]
+ANCESTRY = [[], ["Litigation"], ["Litigation"], ["Litigation", "Class Actions"], [], ["Corporate"]]
+
+
+def test_cell_indentation_gives_the_levels():
+    """Excel's "Increase Indent" is a format, so the text alone does not show it."""
+    content = _indented_workbook([[label] for label in OUTLINE], [0, 1, 1, 2, 0, 1])
+    result = parse_file(content, "list.xlsx")
+
+    assert [(item.text, item.ancestry) for item in result.items] == list(zip(OUTLINE, ANCESTRY))
+    assert (result.format, result.indented) == ("hierarchical", True)
+
+
+def test_indentation_is_read_beside_a_title_headers_and_hidden_columns():
+    rows = [["Practice Areas"], [None], ["ID", "Practice", "Lead"]]
+    rows += [[number, label, "A. Lee"] for number, label in enumerate(OUTLINE)]
+    content = _indented_workbook(rows, [0, 0, 0, 0, 2, 2, 4, 0, 2], column=2)
+    workbook = load_workbook(BytesIO(content))
+    workbook.active.column_dimensions["A"].hidden = True
+    with BytesIO() as buffer:
+        workbook.save(buffer)
+        content = buffer.getvalue()
+
+    result = parse_file(content, "list.xlsx")
+    assert [(item.text, item.ancestry) for item in result.items] == list(zip(OUTLINE, ANCESTRY))
+    assert (result.columns, result.label_column) == (["Practice", "Lead"], 0)
+    # Another column holds no indentation, so it gives a flat list.
+    leads = parse_file(content, "list.xlsx", column=1)
+    assert (leads.format, leads.indented) == ("flat", False)
+
+
+@pytest.mark.parametrize("indents", [[1, 1, 1, 1, 1, 1], [2, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]])
+def test_indentation_without_levels_keeps_a_flat_list(indents):
+    result = parse_file(_indented_workbook([[label] for label in OUTLINE], indents), "list.xlsx")
+    assert [item.text for item in result.items] == OUTLINE
+    assert (result.format, result.indented) == ("flat", False)

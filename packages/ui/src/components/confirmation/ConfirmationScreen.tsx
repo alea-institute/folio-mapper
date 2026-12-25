@@ -98,6 +98,19 @@ export function ConfirmationScreen({
         </div>
       )}
 
+      {result.indented && (
+        <div className="mb-4 flex items-center gap-3 rounded border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
+          <p className="min-w-0 flex-1 break-words">We read the indentation of the cells as levels.</p>
+          <button
+            type="button"
+            className="shrink-0 rounded border border-gray-300 bg-white px-2 py-1 font-medium hover:bg-gray-100 disabled:opacity-50"
+            onClick={onTreatAsFlat}
+          >
+            Ignore indentation
+          </button>
+        </div>
+      )}
+
       {headers.length > 0 && (
         <div className="mb-4 flex items-center gap-3 rounded border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
           <p className="min-w-0 flex-1 break-words">
@@ -155,7 +168,7 @@ export function ConfirmationScreen({
           <HierarchyConfirmation
             hierarchy={result.hierarchy}
             totalItems={result.total_items}
-            onTreatAsFlat={onTreatAsFlat}
+            onTreatAsFlat={result.indented ? undefined : onTreatAsFlat}
           />
         ) : (
           <FlatConfirmation items={result.items} totalItems={result.total_items} />

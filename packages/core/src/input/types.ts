@@ -34,6 +34,8 @@ export interface ParseResult {
   title?: string | null;
   /** Set once the user has included the title as the first item. */
   title_is_item?: boolean;
+  /** True when the levels come from the indentation of a workbook's cells. */
+  indented?: boolean;
 }
 
 export type Screen = 'input' | 'confirming' | 'mapping';

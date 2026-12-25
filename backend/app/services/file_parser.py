@@ -113,6 +113,32 @@ def _guess_label_column(rows: list[list[str]], columns: list[int]) -> int:
     return columns[0]
 
 
+def _indented_outline(
+    rows: list[list[str]], indents: list[list[int]], column: int
+) -> list[list[str]] | None:
+    """Read one column's cell indentation as levels, or return None if it shows none.
+
+    Each row of the result holds its label at the position of its level.
+    """
+    outline: list[list[str]] = []
+    levels: list[int] = []
+    for row, row_indents in zip(rows, indents):
+        filled = [i for i, cell in enumerate(row) if cell.strip()]
+        if not filled:
+            continue
+        # A row without a label keeps its first filled cell, beside the row above it.
+        if column in filled:
+            source, level = column, row_indents[column]
+        else:
+            source, level = filled[0], levels[-1] if levels else 0
+        levels.append(level)
+        outline.append([""] * level + [row[source].strip()])
+    # An outline opens with a parent.
+    if not levels or levels[0] != min(levels) or len(set(levels)) == 1:
+        return None
+    return outline
+
+
 def parse_tabular(
     rows: list[list[str]],
     filename: str | None = None,
@@ -121,10 +147,12 @@ def parse_tabular(
     headers: list[str] | None = None,
     column: int | None = None,
     title: str | None = None,
+    indents: list[list[int]] | None = None,
 ) -> ParseResult:
     """Extract tabular items, inferring headers when the caller requests it.
 
     A chosen column holds the items of a flat table, whatever the table's shape.
+    `indents` holds the indentation of each cell, for a workbook that has any.
     """
     if not rows:
         return ParseResult(
@@ -165,6 +193,19 @@ def parse_tabular(
     label_column = column
     if label_column is None and columns:
         label_column = _guess_label_column(data_rows, columns)
+
+    if indents is not None and label_column is not None:
+        # Headers and blank rows come off the top only, so the last rows still match.
+        indented = _indented_outline(data_rows, indents[len(indents) - len(data_rows) :], label_column)
+        if indented is not None:
+            result = parse_hierarchical(indented, headers=headers, filename=filename)
+            result.raw_preview = rows[:5]
+            if len(columns) > 1:
+                result.columns = _column_names(data_rows, headers)
+                result.label_column = label_column
+            result.title = title
+            result.indented = True
+            return result
 
     # Flat: a row without a label keeps its first filled cell, so no row disappears.
     items: list[ParseItem] = []
@@ -367,6 +408,19 @@ class _Sheet(NamedTuple):
     name: str | None = None
     hidden_columns: list[str] = []
     title: str | None = None
+    indents: list[list[int]] | None = None
+
+
+def _read_indents(workbook: Workbook, sheet: ReadOnlyWorksheet, rows: list[list[str]]) -> list[list[int]] | None:
+    """Return the indentation of each cell, or None for a workbook without any."""
+    if not any(alignment.indent for alignment in workbook._alignments):
+        return None
+    width = max((len(row) for row in rows), default=0)
+    indents: list[list[int]] = []
+    for cells in islice(sheet.iter_rows(max_col=width), len(rows)):
+        row = [int(cell.alignment.indent) if cell.value is not None else 0 for cell in cells]
+        indents.append(row + [0] * (width - len(row)))
+    return indents
 
 
 def _hidden_columns(sheet: ReadOnlyWorksheet) -> set[int]:
@@ -446,11 +500,17 @@ def _read_excel(content: bytes, sheet_name: str | None = None) -> _Sheet:
             sheet.reset_dimensions()
             rows = _collect_rows(sheet.iter_rows(values_only=True))
             # The title comes off first, because it can stand in a hidden column.
+            indents = _read_indents(workbook, sheet, rows)
             title, rows = _split_title(rows, merged=_has_merged_title(sheet, rows))
-            rows, left_out = _split_hidden(rows, _hidden_columns(sheet))
+            hidden = _hidden_columns(sheet)
+            rows, left_out = _split_hidden(rows, hidden)
+            if indents is not None:
+                indents = indents[len(indents) - len(rows) :]
+                if left_out:
+                    indents = [[n for i, n in enumerate(row) if i not in hidden] for row in indents]
             width = max((len(row) for row in rows), default=0)
             rows = [row + [""] * (width - len(row)) for row in rows]
-            return _Sheet(rows, _visible_sheets(workbook), sheet.title, left_out, title)
+            return _Sheet(rows, _visible_sheets(workbook), sheet.title, left_out, title, indents)
     except (_DimensionError, _ActiveChartsheetError, _MissingSheetError):
         raise
     except (
@@ -496,7 +556,7 @@ def parse_file(
     if ext == ".xlsx":
         read = _read_excel(content, sheet)
         result = parse_tabular(
-            read.rows, filename=filename, column=column, title=read.title
+            read.rows, filename=filename, column=column, title=read.title, indents=read.indents
         )
         if sheet is not None and not result.items:
             raise ValueError(f"The sheet “{sheet}” has no items.")

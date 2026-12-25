@@ -39,3 +39,5 @@ class ParseResult(BaseModel):
     hidden_columns: list[str] | None = None
     # A title above the table. It is not an item.
     title: str | None = None
+    # True when the levels come from the indentation of a workbook's cells.
+    indented: bool = False
