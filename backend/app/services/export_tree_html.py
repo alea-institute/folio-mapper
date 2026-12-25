@@ -98,7 +98,7 @@ def _render_tree_node_html(node: dict, depth: int = 0) -> str:
             parts.append('</details>')
         else:
             parts.append(
-                f'<div class="tree-node tree-leaf" style="margin-left:{indent}px" data-iri="{iri_hash}">'
+                f'<div class="tree-node tree-leaf" role="button" tabindex="0" style="margin-left:{indent}px" data-iri="{iri_hash}">'
                 f'<span class="tree-dot">&#9679;</span>'
                 f'<span class="tree-label">{label}</span>'
                 f'{badge}'
@@ -335,8 +335,9 @@ details:not([open]) > summary .tree-toggle { display: inline-block; transform: r
         // Allow native <details> toggle (triangle clicked)
         return;
       }
-      // Prevent native toggle — only show detail
-      e.preventDefault();
+      // A mouse click elsewhere on the row only shows the detail. The keyboard
+      // cannot aim at the triangle, so there the row also opens or closes.
+      if (e.detail > 0) e.preventDefault();
       var iri = summary.getAttribute('data-iri');
       if (iri) showDetail(iri);
     } else {
@@ -344,6 +345,11 @@ details:not([open]) > summary .tree-toggle { display: inline-block; transform: r
       var el = e.target.closest('[data-iri]');
       if (el) showDetail(el.getAttribute('data-iri'));
     }
+  });
+  document.querySelector('.tree-panel').addEventListener('keydown', function(e) {
+    if (!e.target.matches('.tree-leaf') || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    e.target.click();
   });
 })();
 </script>""")
