@@ -234,7 +234,10 @@ def _load_folio() -> FOLIO:
     try:
         return SearchableFOLIO(github_repo_branch="main")
     except Exception as e:
-        if not FOLIO.load_cache(github_repo_branch="main"):
+        # A file cut off inside a character cannot even be read, so it is damaged too.
+        if not isinstance(e, UnicodeDecodeError) and not FOLIO.load_cache(
+            github_repo_branch="main"
+        ):
             raise
         # The library rewrites the file at each start, so a start that ends early cuts it off.
         logger.warning("The cached ontology does not load, downloading it again: %s", e)

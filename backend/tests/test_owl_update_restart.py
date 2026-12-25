@@ -123,6 +123,38 @@ def test_a_cut_off_cache_file_is_downloaded_again(github, tmp_path):
     assert cache_file.read_text() == github["owl"]
 
 
+def test_a_cache_file_cut_inside_a_character_is_downloaded_again(github, tmp_path):
+    github["owl"] = _owl("Größe")
+    assert _labels() == ["Größe"]
+    (cache_file,) = (tmp_path / "cache").rglob("*.owl")
+    whole = cache_file.read_bytes()
+    cache_file.write_bytes(whole[: whole.index("ö".encode()) + 1])
+    _restart()
+    assert _labels() == ["Größe"]
+    assert cache_file.read_bytes() == whole
+
+
+def test_a_failed_save_leaves_the_working_copy(github, tmp_path, monkeypatch):
+    """A full disk can stop the save after it has emptied the previous file."""
+    assert _labels() == ["Old"]
+    svc._check_once()
+    (cache_file,) = (tmp_path / "cache").rglob("*.owl")
+    working = cache_file.read_text()
+    save = FOLIO.save_cache
+
+    def disk_full(buffer, **kwargs):
+        if buffer == working:
+            return save(buffer, **kwargs)
+        cache_file.write_text(buffer[:100])
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(FOLIO, "save_cache", staticmethod(disk_full))
+    github.update(owl=_owl("Old", "New"), sha="sha-new")
+    svc._check_once()
+    assert svc.get_update_status().update_status == "error"
+    assert cache_file.read_text() == working
+
+
 def test_a_failed_first_download_is_tried_once(github, monkeypatch):
     attempts = []
 

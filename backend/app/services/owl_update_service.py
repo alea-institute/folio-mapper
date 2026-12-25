@@ -196,9 +196,12 @@ def download_folio(branch: str) -> FOLIO:
     from app.services.folio_search import SearchableFOLIO
 
     owl = SearchableFOLIO.load_owl(github_repo_branch=branch, use_cache=False)
-    previous = SearchableFOLIO.load_cache(github_repo_branch=branch)
-    SearchableFOLIO.save_cache(owl, github_repo_branch=branch)
     try:
+        previous = SearchableFOLIO.load_cache(github_repo_branch=branch)
+    except UnicodeDecodeError:  # cut off inside a character, so there is nothing to keep
+        previous = None
+    try:
+        SearchableFOLIO.save_cache(owl, github_repo_branch=branch)
         folio = SearchableFOLIO(github_repo_branch=branch)
         if not folio.classes:
             raise ValueError("The downloaded ontology has no concepts")
