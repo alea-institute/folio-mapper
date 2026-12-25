@@ -118,6 +118,14 @@ export class LlamafileManager {
     log.info(`[llamafile] Active model set to: ${entry.name}`);
   }
 
+  /** Choose a model and run it, unless the setup is still on its way to doing so. */
+  async activateModel(modelId: string): Promise<void> {
+    this.setActiveModel(modelId);
+    const { state } = this.status;
+    if (state === "ready") await this.restart();
+    else if (state === "error" || state === "idle") await this.setup();
+  }
+
   private getActiveModelEntry(): ModelCatalogEntry {
     const config = this.loadConfig();
     if (config.activeModelId) {
@@ -131,17 +139,10 @@ export class LlamafileManager {
   // --- Model listing ---
 
   listModels(): ModelStatus[] {
-    const modelsDir = path.join(this.basePath, "models");
     const config = this.loadConfig();
 
     return MODEL_CATALOG.map((entry) => {
-      const modelPath = path.join(modelsDir, entry.filename);
-      let downloaded = false;
-      if (fs.existsSync(modelPath)) {
-        const stats = fs.statSync(modelPath);
-        downloaded = stats.size > MIN_MODEL_SIZE;
-      }
-
+      const downloaded = this.isInstalled(entry);
       const current = this.modelDownloads.get(entry.id);
       let downloadState: ModelDownloadState = downloaded ? "complete" : "idle";
       if (current) downloadState = "downloading";
@@ -170,6 +171,17 @@ export class LlamafileManager {
     if (!entry) throw new Error(`Unknown model: ${modelId}`);
 
     await this.fetchModel(entry);
+
+    // Nothing runs after a failed setup, so run what is now here.
+    if (this.status.state === "error") {
+      if (!this.isInstalled(this.getActiveModelEntry())) this.setActiveModel(entry.id);
+      void this.setup();
+    }
+  }
+
+  private isInstalled(entry: ModelCatalogEntry): boolean {
+    const file = path.join(this.basePath, "models", entry.filename);
+    return (fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0) > MIN_MODEL_SIZE;
   }
 
   /** Download a model. `setup` and the user share one download per model. */
@@ -245,7 +257,7 @@ export class LlamafileManager {
       this.cleanupTmpFiles();
       await this.ensureRuntime();
       await this.ensureModel();
-      await this.start();
+      await this.startActiveModel();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       log.error(`[llamafile] Setup failed: ${msg}`);
@@ -377,22 +389,14 @@ export class LlamafileManager {
   }
 
   async ensureModel(): Promise<void> {
-    const modelsDir = path.join(this.basePath, "models");
-    fs.mkdirSync(modelsDir, { recursive: true });
-
     const activeEntry = this.getActiveModelEntry();
-    const modelPath = path.join(modelsDir, activeEntry.filename);
-
-    if (fs.existsSync(modelPath)) {
-      const stats = fs.statSync(modelPath);
-      if (stats.size > MIN_MODEL_SIZE) {
-        log.info(`[llamafile] Model already present: ${activeEntry.filename}`);
-        this.status = {
-          ...this.status,
-          modelName: activeEntry.name,
-        };
-        return;
-      }
+    if (this.isInstalled(activeEntry)) {
+      log.info(`[llamafile] Model already present: ${activeEntry.filename}`);
+      this.status = {
+        ...this.status,
+        modelName: activeEntry.name,
+      };
+      return;
     }
 
     this.status = {
@@ -416,15 +420,23 @@ export class LlamafileManager {
     };
   }
 
-  async start(): Promise<void> {
+  /** Start the active model, and switch if the user chose another one meanwhile. */
+  private async startActiveModel(): Promise<void> {
+    while (!this.stopped) {
+      const started = this.getActiveModelEntry();
+      await this.start(started);
+      if (this.getActiveModelEntry().id === started.id) return;
+      await this.stopServer();
+    }
+  }
+
+  private async start(activeEntry: ModelCatalogEntry): Promise<void> {
     const modelsDir = path.join(this.basePath, "models");
 
     // Find the runtime binary
     const versionFile = path.join(this.basePath, "llamafile", "version.json");
     const { version } = JSON.parse(fs.readFileSync(versionFile, "utf-8")) as VersionInfo;
     const binaryPath = this.runtimePath(version);
-
-    const activeEntry = this.getActiveModelEntry();
     const modelPath = path.join(modelsDir, activeEntry.filename);
 
     if (!fs.existsSync(binaryPath)) {
@@ -450,28 +462,44 @@ export class LlamafileManager {
       "-ngl", "999",
     ];
 
-    this.process = spawn(binaryPath, args, {
+    const child = spawn(binaryPath, args, {
       stdio: ["ignore", "pipe", "pipe"],
     });
+    this.process = child;
 
-    this.process.stdout?.on("data", (data: Buffer) => {
+    child.stdout.on("data", (data: Buffer) => {
       log.info(`[llamafile] ${data.toString().trimEnd()}`);
     });
 
-    this.process.stderr?.on("data", (data: Buffer) => {
+    child.stderr.on("data", (data: Buffer) => {
       log.warn(`[llamafile] ${data.toString().trimEnd()}`);
     });
 
-    this.process.on("exit", (code) => {
-      log.info(`[llamafile] Process exited with code ${code}`);
+    // `stopServer` clears `this.process` first, so this reports only an unexpected end.
+    const ended = (reason: string) => {
+      log.info(`[llamafile] Server ended: ${reason}`);
+      if (this.process !== child) return;
       this.process = null;
-      if (this.status.state !== "error") {
-        this.status = { ...this.status, state: "idle" };
-      }
+      this.status = {
+        ...this.status,
+        state: "error",
+        error: `The local model stopped (${reason}).`,
+      };
+    };
+    child.on("exit", (code, signal) => ended(signal ? `signal ${signal}` : `code ${code}`));
+    // A failed spawn emits "error" and never "exit".
+    child.on("error", (err) => {
+      if (child.pid === undefined) ended(err.message);
+      else log.error("[llamafile] Server error:", err);
     });
 
     // Poll until the server responds
-    await this.waitForReady();
+    try {
+      await this.waitForReady(child);
+    } catch (err) {
+      await this.stopServer(); // A late start would hold the port of the next try
+      throw err;
+    }
 
     this.status = {
       state: "ready",
@@ -489,38 +517,24 @@ export class LlamafileManager {
   }
 
   private async stopServer(): Promise<void> {
-    if (!this.process) return;
+    const child = this.process;
+    if (!child) return;
+    this.process = null;
 
     log.info("[llamafile] Stopping server...");
+    const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
 
     if (process.platform === "win32") {
-      spawn("taskkill", ["/PID", String(this.process.pid), "/T", "/F"], {
+      spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
         stdio: "ignore",
       });
     } else {
-      this.process.kill("SIGTERM");
+      child.kill("SIGTERM");
     }
 
-    await new Promise<void>((resolve) => {
-      const timeout = setTimeout(() => {
-        if (this.process) {
-          this.process.kill("SIGKILL");
-        }
-        resolve();
-      }, 5000);
-
-      if (this.process) {
-        this.process.on("exit", () => {
-          clearTimeout(timeout);
-          resolve();
-        });
-      } else {
-        clearTimeout(timeout);
-        resolve();
-      }
-    });
-
-    this.process = null;
+    const timeout = setTimeout(() => child.kill("SIGKILL"), 5000);
+    await Promise.race([exited, new Promise((done) => setTimeout(done, 5500))]);
+    clearTimeout(timeout);
     this.status = { state: "idle" };
   }
 
@@ -529,7 +543,7 @@ export class LlamafileManager {
     await this.stopServer(); // Downloads of other models go on
     try {
       this.status = { state: "preparing" };
-      await this.start();
+      await this.startActiveModel();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       log.error(`[llamafile] Restart failed: ${msg}`);
@@ -537,13 +551,17 @@ export class LlamafileManager {
     }
   }
 
-  private waitForReady(): Promise<void> {
+  private waitForReady(child: ChildProcess): Promise<void> {
     const url = `http://127.0.0.1:${this.port}/v1/models`;
 
     return new Promise((resolve, reject) => {
       const startTime = Date.now();
 
       const poll = () => {
+        if (this.process !== child) {
+          reject(new Error(this.status.error ?? "The local model stopped."));
+          return;
+        }
         if (Date.now() - startTime > READY_TIMEOUT_MS) {
           reject(new Error(`Llamafile failed to start within ${READY_TIMEOUT_MS / 1000}s`));
           return;

@@ -36,10 +36,10 @@ let manager: LlamafileManager;
 let server: http.Server;
 let respond: http.RequestListener;
 
-function installRuntime(version: string): void {
+function installRuntime(version: string, script = RUNTIME, mode = 0o755): void {
   const dir = path.join(base, "llamafile");
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, `llamafile-${version}`), RUNTIME, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, `llamafile-${version}`), script, { mode });
   fs.writeFileSync(path.join(dir, "version.json"), JSON.stringify({ version, updated: "" }));
 }
 
@@ -218,5 +218,81 @@ describe("a model download", () => {
     };
     await manager.setup();
     expect(manager.getStatus().state).toBe("error");
+  });
+});
+
+describe.skipIf(process.platform === "win32")("starting the model", () => {
+  const OTHER = MODEL_CATALOG.find((m) => !m.recommended)!;
+  const CRASHES_LATER = RUNTIME.replace(
+    'res.end("{}")',
+    'res.end("{}", () => setTimeout(() => process.exit(9), 300))',
+  );
+
+  beforeEach(() => {
+    respond = (_req, res) => res.writeHead(403).end();
+  });
+
+  it("reports a runtime that exits at once", async () => {
+    installRuntime("0.9.0", "#!/bin/sh\nexit 4\n");
+    installModel();
+    await manager.setup();
+    expect(manager.getStatus()).toMatchObject({
+      state: "error",
+      error: expect.stringContaining("code 4"),
+    });
+  });
+
+  it("reports a runtime that the system refuses to run", async () => {
+    installRuntime("0.9.0", RUNTIME, 0o644);
+    installModel();
+    await manager.setup();
+    expect(manager.getStatus()).toMatchObject({
+      state: "error",
+      error: expect.stringContaining("EACCES"),
+    });
+  });
+
+  it("starts the chosen model after a failed setup", async () => {
+    installRuntime("0.9.0");
+    installModel(OTHER.filename);
+    await manager.setup(); // the recommended model cannot download
+    expect(manager.getStatus().state).toBe("error");
+    await manager.activateModel(OTHER.id);
+    expect(manager.getStatus()).toMatchObject({ state: "ready", modelName: OTHER.name });
+  });
+
+  it("starts a model that finished downloading after a failed setup", async () => {
+    installRuntime("0.9.0");
+    await manager.setup();
+    expect(manager.getStatus().state).toBe("error");
+    respond = (req, res) => {
+      if (req.url === RELEASE_PATH) res.writeHead(403).end();
+      else res.end(Buffer.alloc(100_000_001));
+    };
+    await manager.downloadModel(OTHER.id);
+    await vi.waitFor(() =>
+      expect(manager.getStatus()).toMatchObject({ state: "ready", modelName: OTHER.name }),
+    { timeout: 3000 });
+  });
+
+  it("runs the model chosen while another one starts", async () => {
+    installRuntime("0.9.0");
+    installModel();
+    installModel(OTHER.filename);
+    const setup = manager.setup();
+    await vi.waitFor(() => expect(manager.getStatus().state).toBe("starting"));
+    await manager.activateModel(OTHER.id);
+    await setup;
+    expect(manager.getStatus()).toMatchObject({ state: "ready", modelName: OTHER.name });
+  });
+
+  it("reports a model that stops by itself, and starts it again", async () => {
+    installRuntime("0.9.0", CRASHES_LATER);
+    installModel();
+    await manager.setup();
+    await vi.waitFor(() => expect(manager.getStatus().state).toBe("error"));
+    installRuntime("0.9.0");
+    await manager.activateModel(MODEL.id);
+    expect(manager.getStatus().state).toBe("ready");
   });
 });

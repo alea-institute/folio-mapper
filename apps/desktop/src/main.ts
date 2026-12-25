@@ -133,12 +133,7 @@ function registerLlamafileIPC(): void {
 
   ipcMain.handle("llamafile:set-active-model", async (_event, modelId: string) => {
     if (!llamafileManager) throw new Error("Llamafile manager not initialized");
-    llamafileManager.setActiveModel(modelId);
-    // Restart llamafile if currently running
-    const status = llamafileManager.getStatus();
-    if (status.state === "ready") {
-      await llamafileManager.restart();
-    }
+    await llamafileManager.activateModel(modelId);
   });
 
   ipcMain.handle("llamafile:get-active-model", () => {

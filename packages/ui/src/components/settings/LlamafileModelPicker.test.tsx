@@ -28,3 +28,22 @@ it('says that a download failed and offers another try', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Download' }));
   expect(onDownload).toHaveBeenCalledWith('small');
 });
+
+it('offers to start the active model only while it does not run', () => {
+  const onSetActive = vi.fn();
+  const active: ModelStatus = { ...model, downloaded: true, active: true, downloadState: 'complete' };
+  const picker = (stopped: boolean) => (
+    <LlamafileModelPicker
+      models={[active]}
+      stopped={stopped}
+      onDownload={vi.fn()}
+      onDelete={vi.fn()}
+      onSetActive={onSetActive}
+    />
+  );
+  const { rerender } = render(picker(false));
+  expect(screen.queryByRole('button', { name: 'Start Small Model' })).toBeNull();
+  rerender(picker(true));
+  fireEvent.click(screen.getByRole('button', { name: 'Start Small Model' }));
+  expect(onSetActive).toHaveBeenCalledWith('small');
+});
