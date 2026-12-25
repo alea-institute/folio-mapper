@@ -284,10 +284,10 @@ function ExportTreeNode({
         onClick={() => onSelectForDetail(node.concept!.iri_hash)}
       >
         <span className={`text-xs ${isMapped ? 'text-gray-500' : 'text-gray-300'}`}>{'\u25CF'}</span>
-        <span className="flex min-w-0 flex-1 items-center gap-2">
+        <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left">
           <span className={`truncate ${isMapped ? 'font-medium' : ''}`}>{node.label}</span>
           {node.concept!.score > 0 && <ConfidenceBadge score={node.concept!.score} />}
-        </span>
+        </button>
       </div>
     );
   }
@@ -314,10 +314,10 @@ function ExportTreeNode({
           >
             {isCollapsed ? '\u25B6' : '\u25BC'}
           </button>
-          <span className="flex min-w-0 flex-1 items-center gap-2">
+          <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left">
             <span className={`truncate ${isMapped ? 'font-medium' : ''}`}>{node.label}</span>
             {node.concept!.score > 0 && <ConfidenceBadge score={node.concept!.score} />}
-          </span>
+          </button>
         </div>
         {!isCollapsed && (
           <div className="ml-2">
@@ -356,7 +356,7 @@ function ExportTreeNode({
             {isCollapsed ? '\u25B6' : '\u25BC'}
           </button>
         )}
-        <span className="min-w-0 flex-1 text-left">{node.label}</span>
+        <button type="button" disabled={!node.iriHash} className="min-w-0 flex-1 text-left">{node.label}</button>
       </div>
       {hasChildren && !isCollapsed && (
         <div className="ml-2">

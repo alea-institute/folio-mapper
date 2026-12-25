@@ -367,7 +367,7 @@ function HierarchyNodeComponent({
           <input
             type="checkbox"
             checked={isSelected}
-            onChange={() => onToggleCandidate(node.candidate!.iri_hash)}
+            onChange={() => { onToggleCandidate(node.candidate!.iri_hash); onSelectForDetail(node.candidate!.iri_hash); }}
             onClick={(e) => e.stopPropagation()}
             className="h-3.5 w-3.5 shrink-0 rounded border-gray-300"
           />
@@ -419,7 +419,7 @@ function HierarchyNodeComponent({
           <input
             type="checkbox"
             checked={isSelected}
-            onChange={() => onToggleCandidate(nodeIriHash)}
+            onChange={() => { onToggleCandidate(nodeIriHash); onSelectForDetail(nodeIriHash); }}
             onClick={(e) => e.stopPropagation()}
             className="h-3.5 w-3.5 shrink-0 rounded border-gray-300"
           />
@@ -485,7 +485,7 @@ function CandidateLeaf({
       <input
         type="checkbox"
         checked={isSelected}
-        onChange={() => onToggleCandidate(candidate.iri_hash)}
+        onChange={() => { onToggleCandidate(candidate.iri_hash); onSelectForDetail(candidate.iri_hash); }}
         onClick={(e) => e.stopPropagation()}
         className="h-3.5 w-3.5 shrink-0 rounded border-gray-300"
       />
