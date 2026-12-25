@@ -497,3 +497,16 @@ def test_tree_html_section_includes_ancestor_metadata():
     # Ancestor should appear in the metadata JSON
     assert '"RAreaOfLaw"' in html
     assert "Areas of legal practice" in html
+
+
+def test_html_export_leaves_out_the_table_when_the_user_does():
+    options = _make_options(format="html", include_tree_section=True, include_table_section=False)
+    text = generate_html(_make_request(options=options)).decode("utf-8")
+    assert "<table>" not in text
+    assert text.rstrip().endswith("</body></html>")
+
+
+def test_html_export_without_any_section_shows_the_table():
+    options = _make_options(format="html", include_tree_section=False, include_table_section=False)
+    text = generate_html(_make_request(options=options)).decode("utf-8")
+    assert '<div id="table-section">' in text

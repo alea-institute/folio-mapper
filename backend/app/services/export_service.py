@@ -520,9 +520,14 @@ function toggleView(view) {
         else:
             parts.append(tree_html)
 
-    # Table section — hidden when interactive or tree is default
-    default_is_not_table = include_interactive or include_tree
-    table_display = ' style="display:none"' if (default_is_not_table and include_table) else ""
+    # Without any other section, the table stays, so the report is never empty.
+    has_other_section = include_interactive or include_tree
+    if has_other_section and not include_table:
+        parts.append("</body></html>")
+        return "\n".join(parts).encode("utf-8")
+
+    # Table section — hidden while another section shows first
+    table_display = ' style="display:none"' if has_other_section else ""
     parts.append(f'<div id="table-section"{table_display}>')
     parts.append("<table>")
     parts.append(
@@ -546,10 +551,6 @@ function toggleView(view) {
         parts.append("</tr>")
     parts.append("</tbody></table>")
     parts.append("</div>")  # table-section
-
-    if not include_table and not include_tree:
-        # Edge case: show table by default
-        pass
 
     parts.append("</body></html>")
     return "\n".join(parts).encode("utf-8")
