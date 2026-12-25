@@ -1,0 +1,59 @@
+import { test, expect } from './fixtures/browser';
+import { save, settings, validate } from './helpers/key-vault';
+
+type Item = { index: number; text: string };
+
+test('a failed model request does not stop the later ones, and the app says what it missed', async ({ session }) => {
+  const { page } = session;
+  session.expectedConsoleErrors = [/500/];
+  await session.visit();
+  await settings(page);
+  await save(session);
+  await validate(session, 'first');
+  await page.getByRole('button', { name: 'Save & Close', exact: true }).click();
+
+  const items = Array.from({ length: 7 }, (_, index) => ({ text: `Row ${index}`, index, ancestry: [] }));
+  await page.context().route('**/api/parse/file', (route) =>
+    route.fulfill({
+      json: {
+        format: 'flat', items, hierarchy: null, total_items: 7, headers: null,
+        source_filename: 'list.csv', raw_preview: null,
+      },
+    }),
+  );
+  const mapping = (batch: Item[]) => ({
+    items: batch.map((i) => ({
+      item_index: i.index, item_text: i.text, branch_groups: [], total_candidates: 0,
+    })),
+    total_items: batch.length,
+    branches_available: [],
+  });
+  await page.context().route('**/api/mapping/candidates', (route) =>
+    route.fulfill({ json: mapping(route.request().postDataJSON().items) }),
+  );
+  const checked: number[] = [];
+  await page.context().route('**/api/pipeline/map', (route) => {
+    const batch: Item[] = route.request().postDataJSON().items;
+    if (batch.length === 2) return route.fulfill({ status: 500, json: { detail: 'failed' } });
+    checked.push(...batch.map((i) => i.index));
+    return route.fulfill({ json: { mapping: mapping(batch), pipeline_metadata: [] } });
+  });
+
+  await page.locator('input[type=file][accept*=csv]').setInputFiles({
+    name: 'list.csv', mimeType: 'text/csv', buffer: Buffer.from('Row\n'),
+  });
+  await page.getByRole('button', { name: /Continue/ }).first().click();
+  await expect(
+    page.getByText('The model did not check 2 of 7 items. Those items show search matches only.'),
+  ).toBeVisible();
+  expect(checked).toEqual([0, 3, 4, 5, 6]);
+
+  // The notice belongs to this run, so another session does not show it.
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const demo = page.getByRole('button', { name: 'Demo', exact: true });
+  if ((await demo.getAttribute('aria-pressed')) !== 'true') await demo.click();
+  await page.getByRole('button', { name: /Personal Injury/ }).click();
+  await expect(page.getByPlaceholder('Search and filter candidates...')).toBeVisible();
+  await expect(page.getByText(/The model did not check/)).toHaveCount(0);
+});

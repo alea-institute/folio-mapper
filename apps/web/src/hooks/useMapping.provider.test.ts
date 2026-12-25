@@ -3,6 +3,7 @@ import { fetchCandidates, fetchPipelineCandidates } from '@folio-mapper/core';
 import type { ItemMappingResult, ParseItem, PipelineItemMetadata } from '@folio-mapper/core';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { useLLMStore } from '../store/llm-store';
+import { useMappingStore } from '../store/mapping-store';
 import { useMapping } from './useMapping';
 
 vi.mock('@folio-mapper/core', async (load) => ({
@@ -70,4 +71,59 @@ it('goes on when the provider fails for some items only', async () => {
 
 it('goes on when items had nothing to judge', async () => {
   expect(await run(() => ({ stage3_judged_count: 0 }))).toEqual({ batches: 3, status: 'valid' });
+});
+
+// Batches hold 1, 2, 4, 8, and 16 items.
+const many: ParseItem[] = Array.from({ length: 31 }, (_, index) => ({ text: `Row ${index}`, index, ancestry: [] }));
+
+async function runWithFailures(...failing: number[]) {
+  let request = 0;
+  vi.mocked(fetchPipelineCandidates).mockImplementation(async (batch) => {
+    if (failing.includes(request++)) throw new Error('500');
+    return {
+      mapping: answer(batch),
+      pipeline_metadata: batch.map(
+        (i) => ({ item_index: i.index, stage3_judged_count: 2 }) as PipelineItemMetadata,
+      ),
+    };
+  });
+  const { result } = renderHook(() => useMapping());
+  await act(() => result.current.loadPipelineCandidates(many, llm));
+  return { requests: request, unchecked: useMappingStore.getState().uncheckedItemCount };
+}
+
+it('checks the later items after one failed request, and counts the items it missed', async () => {
+  expect(await runWithFailures(1)).toEqual({ requests: 5, unchecked: 2 });
+});
+
+it('stops after two failed requests in a row, and counts all items left', async () => {
+  expect(await runWithFailures(1, 2)).toEqual({ requests: 3, unchecked: 30 });
+});
+
+it('counts every item when the first request fails', async () => {
+  expect(await runWithFailures(0)).toEqual({ requests: 1, unchecked: 31 });
+});
+
+it('reports nothing after a complete run, also when an earlier run failed', async () => {
+  await runWithFailures(1);
+  expect(await runWithFailures()).toEqual({ requests: 5, unchecked: 0 });
+});
+
+it.each([
+  ['the only item', items.slice(0, 1), () => true, 1],
+  ['one item of a list', items, (i: ParseItem) => i.index === 1, 1],
+  ['every item', items, () => true, 4],
+])('counts an item that the provider did not answer: %s', async (_name, list, failed, unchecked) => {
+  await run((i) => ({ stage3_judged_count: 2, judge_unavailable: failed(i) }), list);
+  expect(useMappingStore.getState().uncheckedItemCount).toBe(unchecked);
+});
+
+it('drops the count when another session is resumed', async () => {
+  expect(await runWithFailures(1)).toMatchObject({ unchecked: 2 });
+  localStorage.setItem(
+    useMappingStore.persist.getOptions().name!,
+    JSON.stringify({ state: { mappingResponse: { ...answer(items), total_items: 4 } }, version: 0 }),
+  );
+  await useMappingStore.persist.rehydrate();
+  expect(useMappingStore.getState().uncheckedItemCount).toBe(0);
 });

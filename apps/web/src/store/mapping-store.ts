@@ -67,6 +67,8 @@ interface MappingState {
   // Progressive batch loading
   loadedItemCount: number;
   isBatchLoading: boolean;
+  /** Items that the last run left without the model's check. */
+  uncheckedItemCount: number;
   batchLoadingError: string | null;
 
   // LLM enhancement state (symbolic results shown, pipeline enhancing in background)
@@ -246,6 +248,7 @@ export const useMappingStore = create<MappingState>()(
       searchFilterHashes: null,
       loadedItemCount: 0,
       isBatchLoading: false,
+      uncheckedItemCount: 0,
       batchLoadingError: null,
       isPipelineEnhancing: false,
       autoSelections: {},
@@ -664,6 +667,7 @@ export const useMappingStore = create<MappingState>()(
           loadedItemCount: response.items.length,
           isBatchLoading: fullItemCount != null && fullItemCount > response.items.length,
           batchLoadingError: null,
+          uncheckedItemCount: 0,
           isLoadingCandidates: false,
           error: null,
         });
@@ -764,6 +768,7 @@ export const useMappingStore = create<MappingState>()(
           isBatchLoading: false,
           batchLoadingError: null,
           isPipelineEnhancing: false,
+          uncheckedItemCount: 0,
           isLoadingCandidates: false,
           error: null,
         });
@@ -810,6 +815,7 @@ export const useMappingStore = create<MappingState>()(
           error: null,
           // On recovery, batch loading is no longer in progress
           isBatchLoading: false,
+          uncheckedItemCount: 0,
           batchLoadingError: null,
           loadedItemCount: p.loadedItemCount ?? (p.mappingResponse?.items?.filter(Boolean).length ?? 0),
         };
