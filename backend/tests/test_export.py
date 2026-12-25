@@ -996,3 +996,150 @@ def test_excel_includes_ancestry_column():
     assert "Ancestry" in headers
     ancestry_idx = headers.index("Ancestry") + 1
     assert ws.cell(2, ancestry_idx).value == "Criminal Law > DUI"
+
+
+# --- Rows and labels that earlier versions lost or corrupted ---
+
+
+def _full_ontology(rows):
+    folio = _make_mock_folio({
+        iri_hash: _mock_owl_class(iri_hash=iri_hash, label=iri_hash[1:])
+        for iri_hash in ("RCriminalLaw", "RCivilLaw", "RTaxLaw")
+    })
+    req = _make_request(
+        rows=rows,
+        options=_make_options(export_scope="full_ontology"),
+        input_hierarchy=[{"label": row.source_text, "depth": 0, "item_index": row.item_index} for row in rows],
+    )
+    with (
+        patch("app.services.export_scope.get_folio", return_value=folio),
+        patch("app.services.export_scope.get_branch_for_class", return_value="Area of Law"),
+    ):
+        return expand_scope(req)
+
+
+def test_full_ontology_keeps_every_input_row():
+    """Shared concepts, unmapped rows, and retired concepts all keep their source row."""
+    retired = _make_concept(label="Retired", iri_hash="RRetired")
+    rows = [
+        _make_row(item_index=0, source_text="DUI", note="first"),
+        _make_row(item_index=1, source_text="Theft", ancestry=["Crimes"], note="second"),
+        _make_row(item_index=2, source_text="Unmapped", selected_concepts=[], note="third", status="skipped"),
+        _make_row(item_index=3, source_text="Old term", selected_concepts=[retired], note=None),
+    ]
+
+    result = _full_ontology(rows)
+
+    kept = [
+        (r.item_index, r.source_text, r.ancestry, r.note, r.status, [c.iri_hash for c in r.selected_concepts])
+        for r in result.rows[:4]
+    ]
+    assert kept == [
+        (0, "DUI", ["Criminal Law"], "first", "completed", ["RCriminalLaw"]),
+        (1, "Theft", ["Crimes"], "second", "completed", ["RCriminalLaw"]),
+        (2, "Unmapped", ["Criminal Law"], "third", "skipped", []),
+        (3, "Old term", ["Criminal Law"], None, "completed", ["RRetired"]),
+    ]
+    others = result.rows[4:]
+    assert [c.iri_hash for r in others for c in r.selected_concepts] == ["RCivilLaw", "RTaxLaw"]
+    assert [r.item_index for r in others] == [4, 5]
+
+
+def test_full_ontology_interactive_view_shows_only_input_rows():
+    """An ontology row must not take over an input item's place in the view."""
+    from app.services.export_interactive_html import generate_interactive_html
+
+    result = _full_ontology([_make_row(selected_concepts=[], source_text="Unmapped")])
+    with patch("app.services.export_interactive_html.build_entity_graph") as build_graph:
+        html = generate_interactive_html(result)
+
+    build_graph.assert_not_called()
+    payload = html.split('id="interactive-mapping-data" type="application/json">')[1].split("</script>")[0]
+    assert json.loads(payload) == {"0": []}
+
+
+@pytest.mark.parametrize(
+    ("lang", "expected"),
+    [("es", "Ley (ES)"), ("pt", "Lei"), ("de", "Recht"), ("en", "Law (US)"), ("fr", "Droit"), ("ar", "")],
+)
+def test_language_columns_match_regional_folio_tags(lang, expected):
+    translations = {
+        "es-mx": "Ley (MX)", "es-es": "Ley (ES)", "pt-br": "Lei", "de-de": "Recht",
+        "en-gb": "Law (GB)", "en-us": "Law (US)", "fr": "Droit", "fr-fr": "Droit (FR)",
+    }
+    req = _make_request(
+        rows=[_make_row(selected_concepts=[_make_concept(translations=translations)])],
+        options=_make_options(languages=[lang]),
+    )
+
+    header, row = csv.reader(io.StringIO(generate_csv(req).decode("utf-8-sig")))
+
+    assert row[next(i for i, name in enumerate(header) if name.startswith("Label ("))] == expected
+
+
+def test_translations_endpoint_helper_matches_regional_folio_tags():
+    from app.services.export_service import get_translations
+
+    folio = {"RLaw": MagicMock(translations={"es-es": "Ley", "de-de": "Recht"})}
+    with patch("app.services.export_service.get_folio", return_value=folio):
+        assert get_translations(["RLaw"], ["es", "de", "ja"]) == {"RLaw": {"es": "Ley", "de": "Recht"}}
+
+
+def test_markdown_cells_survive_a_round_trip():
+    """Pipes and line breaks stay inside their cell when the table is read back."""
+    from app.services.text_parser import parse_text
+
+    req = _make_request(rows=[
+        _make_row(source_text="Lease | Sublease", note="line one\r\nline two"),
+        _make_row(item_index=1, source_text="Tort\nLaw"),
+    ])
+
+    result = parse_text(generate_markdown(req).decode())
+
+    assert [item.text for item in result.items] == ["Lease | Sublease", "Tort<br>Law"]
+    assert "line one<br>line two" in result.raw_preview[1]
+
+
+@pytest.mark.parametrize("backslashes", [0, 1, 2, 3])
+def test_backslashes_before_a_pipe_do_not_split_the_markdown_cell(backslashes):
+    from app.services.text_parser import _split_markdown_row
+
+    text = "Lease " + "\\" * backslashes + "| Sublease"
+    lines = generate_markdown(_make_request(rows=[_make_row(source_text=text)])).decode().splitlines()
+    header, _, row = [_split_markdown_row(line) for line in lines if line.startswith("|")]
+
+    assert len(row) == len(header)
+    assert row[0].startswith("Lease ") and row[0].endswith("| Sublease")
+    assert row[1] == "Criminal Law"
+
+
+def test_turtle_escapes_control_characters_and_unusual_hashes():
+    concept = _make_concept(iri_hash="-AKi-qd", parent_iri_hash="-Cm9mv", see_also=["-G8i", "RCivilLaw"])
+    req = _make_request(rows=[_make_row(source_text='Two\r\n"lines"\tand \\ more', selected_concepts=[concept])])
+
+    text = generate_rdf_turtle(req).decode()
+
+    assert '"Two\\r\\n\\"lines\\"\\tand \\\\ more"' in text
+    assert "\n<https://folio.openlegalstandard.org/-AKi-qd>\n" in text
+    assert "skos:broader <https://folio.openlegalstandard.org/-Cm9mv>" in text
+    assert "rdfs:seeAlso <https://folio.openlegalstandard.org/-G8i>" in text
+    assert "rdfs:seeAlso folio:RCivilLaw" in text
+
+
+def test_excel_export_accepts_pasted_control_characters():
+    req = _make_request(rows=[_make_row(source_text="Tort\x0bLaw", note="see\x07 below")])
+
+    sheet = load_workbook(io.BytesIO(generate_excel(req))).active
+
+    assert sheet["A2"].value == "TortLaw"
+    assert sheet["G2"].value == "see below"
+
+
+def test_see_also_prose_is_not_exported_as_a_reference():
+    owl_class = _mock_owl_class(
+        iri_hash="RCriminalLaw", label="Criminal Law",
+        see_also=["A lease is a contract.", "https://folio.openlegalstandard.org/RCivilLaw"],
+    )
+    folio = _make_mock_folio({"RCriminalLaw": owl_class})
+    with patch("app.services.export_scope.get_branch_for_class", return_value="Area of Law"):
+        assert enrich_concept(folio, "RCriminalLaw").see_also == ["RCivilLaw"]
