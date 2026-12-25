@@ -208,10 +208,10 @@ function SelectionNodeComponent({
         onClick={() => onSelectForDetail(node.candidate!.iri_hash)}
       >
         <span className="text-xs text-gray-400">{'\u25CF'}</span>
-        <span className="flex min-w-0 flex-1 items-center gap-2">
+        <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left">
           <span className="truncate font-medium">{node.label}</span>
           <ConfidenceBadge score={node.candidate!.score} />
-        </span>
+        </button>
       </div>
     );
   }
@@ -234,10 +234,10 @@ function SelectionNodeComponent({
           >
             {isCollapsed ? '\u25B6' : '\u25BC'}
           </button>
-          <span className="flex min-w-0 flex-1 items-center gap-2">
+          <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left">
             <span className="truncate font-medium">{node.label}</span>
             <ConfidenceBadge score={node.candidate!.score} />
-          </span>
+          </button>
         </div>
         {!isCollapsed && (
           <div className="ml-2">
@@ -282,7 +282,7 @@ function SelectionNodeComponent({
           </button>
         )}
         {!hasChildren && <span className="text-xs text-gray-400">{isSelected ? '\u25CF' : ''}</span>}
-        <span className="min-w-0 flex-1 text-left">{node.label}</span>
+        <button type="button" disabled={!node.iriHash} className="min-w-0 flex-1 text-left">{node.label}</button>
       </div>
       {hasChildren && !isCollapsed && (
         <div className="ml-2">

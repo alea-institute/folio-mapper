@@ -91,7 +91,7 @@ function OutputNodeComponent({
         onClick={() => onSelectConcept(node.concept!.iri_hash, node.label)}
       >
         <span data-iri={node.concept!.iri_hash} className="text-xs text-gray-300">{'\u25CF'}</span>
-        <span className="min-w-0 flex-1 truncate font-medium">{node.label}</span>
+        <button type="button" className="min-w-0 flex-1 truncate text-left font-medium">{node.label}</button>
       </div>
     );
   }
@@ -115,7 +115,7 @@ function OutputNodeComponent({
           >
             {expanded ? '\u25BC' : '\u25B6'}
           </button>
-          <span className="min-w-0 flex-1 truncate font-medium">{node.label}</span>
+          <button type="button" className="min-w-0 flex-1 truncate text-left font-medium">{node.label}</button>
         </div>
         {expanded && (
           <div className="ml-2">
@@ -154,7 +154,7 @@ function OutputNodeComponent({
             {expanded ? '\u25BC' : '\u25B6'}
           </button>
         )}
-        <span className="min-w-0 flex-1 text-left">{node.label}</span>
+        <button type="button" disabled={!node.iriHash} className="min-w-0 flex-1 text-left">{node.label}</button>
       </div>
       {hasChildren && expanded && (
         <div className="ml-2">
@@ -221,7 +221,7 @@ function InputTreeNode({
             {expanded ? '\u25BC' : '\u25B6'}
           </button>
         )}
-        <span className="truncate">{node.label}</span>
+        <button type="button" className="min-w-0 truncate text-left">{node.label}</button>
         {isLeaf && conceptCount > 0 && (
           <span className="ml-auto shrink-0 rounded-full bg-blue-200 px-1.5 text-[10px] font-medium text-blue-700">
             {conceptCount} concept{conceptCount !== 1 ? 's' : ''}
