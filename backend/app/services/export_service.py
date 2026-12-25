@@ -18,7 +18,7 @@ from app.models.export_models import ExportConcept, ExportOptions, ExportRequest
 from app.services.branch_config import get_branch_color
 from app.services.branch_sort import sort_branches
 from app.services.export_interactive_html import generate_interactive_html
-from app.services.export_scope import collect_ancestor_metadata
+from app.services.export_scope import ONTOLOGY_ROW_STATUS, collect_ancestor_metadata
 from app.services.export_tree_html import generate_tree_html_section
 from app.services.folio_service import get_folio
 
@@ -197,6 +197,11 @@ def generate_excel(request: ExportRequest) -> bytes:
     return output.getvalue()
 
 
+def _item_count(request: ExportRequest) -> int:
+    """Count the user's items, without the rows that the full ontology adds."""
+    return sum(row.status != ONTOLOGY_ROW_STATUS for row in request.rows)
+
+
 def generate_json(request: ExportRequest) -> bytes:
     now = datetime.now(timezone.utc).isoformat()
     options = request.options
@@ -242,7 +247,7 @@ def generate_json(request: ExportRequest) -> bytes:
     data = {
         "exported": now,
         "source_file": request.source_file,
-        "total_items": len(request.rows),
+        "total_items": _item_count(request),
         "export_scope": scope,
         "mappings": [_row_dict(row) for row in request.rows],
     }
@@ -371,7 +376,7 @@ def generate_markdown(request: ExportRequest) -> bytes:
     if request.source_file:
         lines.append(f"**Source:** {request.source_file}")
     lines.append(f"**Exported:** {now}")
-    lines.append(f"**Total items:** {len(request.rows)}")
+    lines.append(f"**Total items:** {_item_count(request)}")
     lines.append("")
 
     headers = _build_headers(request.options)
@@ -478,7 +483,7 @@ def generate_html(request: ExportRequest) -> bytes:
     parts += [
         "<h1>FOLIO Mapping Report</h1>",
         f"<p>Source: {_html_escape(request.source_file or 'N/A')} | "
-        f"Items: {len(request.rows)} | Exported: {now}</p>",
+        f"Items: {_item_count(request)} | Exported: {now}</p>",
     ]
 
     # Count available sections for toggle bar
