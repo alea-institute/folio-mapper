@@ -295,4 +295,86 @@ describe.skipIf(process.platform === "win32")("starting the model", () => {
     await manager.activateModel(MODEL.id);
     expect(manager.getStatus().state).toBe("ready");
   });
+
+  it("keeps a running download when another model starts", async () => {
+    installRuntime("0.9.0");
+    installModel(OTHER.filename);
+    await manager.setup(); // the recommended model cannot download
+    let finish = () => {};
+    respond = (req, res) => {
+      if (req.url === RELEASE_PATH) return void res.writeHead(403).end();
+      res.writeHead(200, { "content-length": "100000001" });
+      res.write(Buffer.alloc(1000));
+      finish = () => res.end(Buffer.alloc(100_000_001 - 1000));
+    };
+    const download = manager.downloadModel(MODEL.id);
+    const partial = path.join(base, "models", `${MODEL.filename}.tmp`);
+    await vi.waitFor(() => expect(fs.existsSync(partial)).toBe(true));
+    await manager.activateModel(OTHER.id);
+    expect(manager.getStatus().state).toBe("ready");
+    finish();
+    await download;
+    expect(manager.listModels().find((m) => m.id === MODEL.id)!.downloaded).toBe(true);
+  });
+
+  it("runs the model chosen while another one fails to start", async () => {
+    installRuntime(
+      "0.9.0",
+      RUNTIME.replace(
+        "\n",
+        `\nif (process.argv.join().includes("${MODEL.filename}")) return void setTimeout(process.exit, 300, 3);\n`,
+      ),
+    );
+    installModel();
+    installModel(OTHER.filename);
+    const setup = manager.setup();
+    await vi.waitFor(() => expect(manager.getStatus().state).toBe("starting"));
+    await manager.activateModel(OTHER.id);
+    await setup;
+    expect(manager.getStatus()).toMatchObject({ state: "ready", modelName: OTHER.name });
+  });
+
+  it("starts one server when two choices follow each other quickly", async () => {
+    // Takes a while to end and to listen, and logs each start.
+    const starts = path.join(base, "starts");
+    installRuntime(
+      "0.9.0",
+      `#!/usr/bin/env node
+require("fs").appendFileSync(${JSON.stringify(starts)}, process.argv.join(" ") + "\\n");
+process.on("SIGTERM", () => setTimeout(() => process.exit(0), 400));
+const port = Number(process.argv[process.argv.indexOf("--port") + 1]);
+const server = require("http").createServer((_req, res) => res.end("{}"));
+setTimeout(() => server.listen(port, "127.0.0.1"), 800);
+`,
+    );
+    const [first, second] = MODEL_CATALOG.filter((m) => !m.recommended);
+    for (const { filename } of [MODEL, first, second]) installModel(filename);
+    await manager.setup();
+    const choice = manager.activateModel(first.id);
+    await new Promise((done) => setTimeout(done, 100));
+    await Promise.all([choice, manager.activateModel(second.id)]);
+    expect(manager.getStatus()).toMatchObject({ state: "ready", modelName: second.name });
+    const lines = fs.readFileSync(starts, "utf-8").trim().split("\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain(second.filename);
+  }, 15_000);
+
+  it("gives up on a model server that accepts connections and never answers", async () => {
+    installRuntime("0.9.0", RUNTIME.replace('res.end("{}")', "{}"));
+    installModel();
+    const setup = manager.setup();
+    await vi.waitFor(() => expect(manager.getStatus().state).toBe("starting"));
+    await new Promise((done) => setTimeout(done, 1500)); // the request is open now
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + 121_000);
+    try {
+      await setup;
+    } finally {
+      clock.mockRestore();
+    }
+    expect(manager.getStatus()).toMatchObject({
+      state: "error",
+      error: expect.stringContaining("within 120s"),
+    });
+  }, 15_000);
 });

@@ -11,6 +11,7 @@ import { MODEL_CATALOG } from "./model-catalog";
 const GITHUB_API_RELEASES =
   "https://api.github.com/repos/mozilla-ai/llamafile/releases/latest";
 const READY_POLL_INTERVAL_MS = 1000;
+const READY_REQUEST_TIMEOUT_MS = 5000;
 const READY_TIMEOUT_MS = 120_000;
 const VERSION_CHECK_TIMEOUT_MS = 15_000;
 const MIN_MODEL_SIZE = 100_000_000; // 100MB — any real GGUF is much larger
@@ -265,12 +266,15 @@ export class LlamafileManager {
     }
   }
 
+  /** Remove what an earlier run left behind, but not the files of running downloads. */
   private cleanupTmpFiles(): void {
+    const running = MODEL_CATALOG.filter((m) => this.modelDownloads.has(m.id));
+    const inUse = new Set(running.map((m) => `${m.filename}.tmp`));
     for (const dir of ["llamafile", "models"]) {
       const fullDir = path.join(this.basePath, dir);
       if (!fs.existsSync(fullDir)) continue;
       for (const file of fs.readdirSync(fullDir)) {
-        if (file.endsWith(".tmp")) {
+        if (file.endsWith(".tmp") && !inUse.has(file)) {
           try {
             fs.unlinkSync(path.join(fullDir, file));
             log.info(`[llamafile] Cleaned up partial download: ${dir}/${file}`);
@@ -424,7 +428,12 @@ export class LlamafileManager {
   private async startActiveModel(): Promise<void> {
     while (!this.stopped) {
       const started = this.getActiveModelEntry();
-      await this.start(started);
+      try {
+        await this.start(started);
+      } catch (err) {
+        if (this.getActiveModelEntry().id === started.id) throw err;
+        log.warn(`[llamafile] ${started.name} did not start, switching:`, err);
+      }
       if (this.getActiveModelEntry().id === started.id) return;
       await this.stopServer();
     }
@@ -476,15 +485,16 @@ export class LlamafileManager {
     });
 
     // `stopServer` clears `this.process` first, so this reports only an unexpected end.
+    // An end before the model is ready rejects the start, whose caller reports it.
+    let failure = "The local model stopped.";
     const ended = (reason: string) => {
       log.info(`[llamafile] Server ended: ${reason}`);
       if (this.process !== child) return;
       this.process = null;
-      this.status = {
-        ...this.status,
-        state: "error",
-        error: `The local model stopped (${reason}).`,
-      };
+      failure = `The local model stopped (${reason}).`;
+      if (this.status.state === "ready") {
+        this.status = { ...this.status, state: "error", error: failure };
+      }
     };
     child.on("exit", (code, signal) => ended(signal ? `signal ${signal}` : `code ${code}`));
     // A failed spawn emits "error" and never "exit".
@@ -495,7 +505,7 @@ export class LlamafileManager {
 
     // Poll until the server responds
     try {
-      await this.waitForReady(child);
+      await this.waitForReady(child, () => failure);
     } catch (err) {
       await this.stopServer(); // A late start would hold the port of the next try
       throw err;
@@ -520,6 +530,8 @@ export class LlamafileManager {
     const child = this.process;
     if (!child) return;
     this.process = null;
+    // Not "ready" any more: a choice made now must not start a second server.
+    this.status = { ...this.status, state: "preparing" };
 
     log.info("[llamafile] Stopping server...");
     const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
@@ -551,7 +563,7 @@ export class LlamafileManager {
     }
   }
 
-  private waitForReady(child: ChildProcess): Promise<void> {
+  private waitForReady(child: ChildProcess, failure: () => string): Promise<void> {
     const url = `http://127.0.0.1:${this.port}/v1/models`;
 
     return new Promise((resolve, reject) => {
@@ -559,24 +571,26 @@ export class LlamafileManager {
 
       const poll = () => {
         if (this.process !== child) {
-          reject(new Error(this.status.error ?? "The local model stopped."));
+          reject(new Error(failure()));
           return;
         }
-        if (Date.now() - startTime > READY_TIMEOUT_MS) {
+        const left = READY_TIMEOUT_MS - (Date.now() - startTime);
+        if (left <= 0) {
           reject(new Error(`Llamafile failed to start within ${READY_TIMEOUT_MS / 1000}s`));
           return;
         }
 
-        http
-          .get(url, (res) => {
-            if (res.statusCode === 200) {
-              res.resume();
+        const request = http
+          .get(url, { timeout: Math.min(left, READY_REQUEST_TIMEOUT_MS) }, (res) => {
+            res.resume();
+            // Another program on the port can answer after the model has ended.
+            if (res.statusCode === 200 && this.process === child) {
               resolve();
             } else {
-              res.resume();
               setTimeout(poll, READY_POLL_INTERVAL_MS);
             }
           })
+          .on("timeout", () => request.destroy())
           .on("error", () => {
             setTimeout(poll, READY_POLL_INTERVAL_MS);
           });
