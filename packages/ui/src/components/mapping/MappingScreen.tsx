@@ -193,6 +193,7 @@ export function MappingScreen({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchMessage, setSearchMessage] = useState<string | null>(null);
   const itemVisit = useRef(0);
+  const contentRef = useRef<HTMLDivElement>(null);
   const [expandAllSignal, setExpandAllSignal] = useState(0);
   const [collapseAllSignal, setCollapseAllSignal] = useState(0);
   const [expandOneLevelSignal, setExpandOneLevelSignal] = useState(0);
@@ -206,6 +207,11 @@ export function MappingScreen({
     setNotesNudge(false);
     setSearchQuery('');
     setSearchMessage(null);
+    // The next item starts at its name and its first concepts. A narrow screen
+    // scrolls the whole content, and a wide one scrolls each panel.
+    const content = contentRef.current;
+    content?.scrollTo?.(0, 0);
+    content?.querySelectorAll('.overflow-y-auto').forEach((panel) => panel.scrollTo?.(0, 0));
   }, [currentItemIndex]);
 
   const currentItem: ItemMappingResult | undefined = mappingResponse.items[currentItemIndex];
@@ -351,7 +357,10 @@ export function MappingScreen({
       />
 
       {currentItem && (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-y-visible">
+        <div
+          ref={contentRef}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-y-visible"
+        >
           {/* Two columns side by side; on a narrow screen they stack and scroll as one page */}
           {/* Left column: Your Input (sticky) + Candidate Panel */}
           <div className="flex w-full shrink-0 flex-col border-gray-200 md:w-1/2 md:shrink md:border-r">
