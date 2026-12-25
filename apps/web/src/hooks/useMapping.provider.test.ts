@@ -1,0 +1,60 @@
+import { act, renderHook } from '@testing-library/react';
+import { fetchCandidates, fetchPipelineCandidates } from '@folio-mapper/core';
+import type { ItemMappingResult, ParseItem, PipelineItemMetadata } from '@folio-mapper/core';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { useLLMStore } from '../store/llm-store';
+import { useMapping } from './useMapping';
+
+vi.mock('@folio-mapper/core', async (load) => ({
+  ...(await load<typeof import('@folio-mapper/core')>()),
+  fetchCandidates: vi.fn(),
+  fetchPipelineCandidates: vi.fn(),
+}));
+
+const items: ParseItem[] = [0, 1, 2, 3].map((index) => ({ text: `Row ${index}`, index, ancestry: [] }));
+const llm = { provider: 'custom', api_key: null, base_url: null, model: null };
+
+const answer = (batch: ParseItem[]) => ({
+  items: batch.map(
+    (i): ItemMappingResult => ({
+      item_index: i.index, item_text: i.text, branch_groups: [], total_candidates: 0,
+    }),
+  ),
+  total_items: batch.length,
+  branches_available: [],
+});
+
+async function run(metadata: (item: ParseItem) => Partial<PipelineItemMetadata>) {
+  vi.mocked(fetchPipelineCandidates).mockImplementation(async (batch) => ({
+    mapping: answer(batch),
+    pipeline_metadata: batch.map((i) => ({ item_index: i.index, ...metadata(i) }) as PipelineItemMetadata),
+  }));
+  const { result } = renderHook(() => useMapping());
+  await act(() => result.current.loadPipelineCandidates(items, llm));
+  return {
+    batches: vi.mocked(fetchPipelineCandidates).mock.calls.length,
+    status: useLLMStore.getState().configs.custom.connectionStatus,
+  };
+}
+
+beforeEach(() => {
+  vi.mocked(fetchCandidates).mockReset().mockImplementation(async (batch) => answer(batch));
+  vi.mocked(fetchPipelineCandidates).mockReset();
+  useLLMStore.getState().setConnectionStatus('custom', 'valid');
+});
+
+it('marks the provider disconnected and stops when it never answers', async () => {
+  expect(await run(() => ({ stage3_judged_count: 2, judge_unavailable: true }))).toEqual({
+    batches: 1,
+    status: 'invalid',
+  });
+});
+
+it('goes on when the provider fails for some items only', async () => {
+  const some = (i: ParseItem) => ({ stage3_judged_count: 2, judge_unavailable: i.index === 1 });
+  expect(await run(some)).toEqual({ batches: 3, status: 'valid' });
+});
+
+it('goes on when items had nothing to judge', async () => {
+  expect(await run(() => ({ stage3_judged_count: 0 }))).toEqual({ batches: 3, status: 'valid' });
+});

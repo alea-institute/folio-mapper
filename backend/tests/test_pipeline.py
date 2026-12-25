@@ -895,6 +895,38 @@ async def test_orchestrator(llm_config):
     assert len(meta.prescan.segments) == 1  # prescan disabled — single synthetic segment
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("answer", "unavailable"),
+    [
+        (RuntimeError("401 invalid key"), True),
+        ("not json", False),
+        ('{"judged": []}', False),
+    ],
+)
+async def test_metadata_says_when_the_provider_never_answered(llm_config, answer, unavailable):
+    """The request succeeds either way, so only the metadata can warn the user."""
+    from app.models.parse_models import ParseItem
+    from app.services.pipeline.orchestrator import run_pipeline
+
+    provider = MagicMock()
+    provider.complete = AsyncMock(side_effect=[answer])
+    with (
+        patch("app.services.pipeline.orchestrator.run_stage1", return_value=MOCK_STAGE1),
+        patch("app.services.pipeline.orchestrator.run_stage1b", return_value=[]),
+        patch("app.services.pipeline.stage3_judge.get_provider", return_value=provider),
+        patch("app.services.pipeline.orchestrator.get_folio"),
+        patch("app.services.pipeline.orchestrator.get_all_branches", return_value=MOCK_BRANCHES),
+        patch(
+            "app.services.pipeline.orchestrator._build_folio_candidate_from_judged",
+            return_value=None,
+        ),
+    ):
+        result = await run_pipeline([ParseItem(text="Investigation", index=0)], llm_config)
+
+    assert result.pipeline_metadata[0].judge_unavailable is unavailable
+
+
 # --- Endpoint test (fully mocked pipeline) ---
 
 

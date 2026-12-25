@@ -8,6 +8,7 @@ import type {
   BranchState,
   LLMProviderType,
   ParseItem,
+  PipelineItemMetadata,
   PipelineRequestConfig,
 } from '@folio-mapper/core';
 import { useMappingStore } from '../store/mapping-store';
@@ -16,6 +17,12 @@ import { useLLMStore } from '../store/llm-store';
 /** Progressive batch sizes: 1, 2, 4, 8, then cap at 16.
  *  Ensures item 2 arrives almost immediately after item 1. */
 const BATCH_SEQUENCE = [1, 2, 4, 8, 16];
+
+/** True when the LLM failed for every item that had candidates to judge. */
+function providerNeverAnswered(metadata: PipelineItemMetadata[]): boolean {
+  const sent = metadata.filter((item) => item.stage3_judged_count > 0);
+  return sent.length > 0 && sent.every((item) => item.judge_unavailable);
+}
 
 /**
  * Hook to trigger candidate fetching and initialize mapping state.
@@ -171,6 +178,12 @@ export function useMapping() {
         try {
           const response = await fetchPipelineCandidates(batch, llmConfig, 0, 10, branches);
           if (controller.signal.aborted) break;
+          if (providerNeverAnswered(response.pipeline_metadata)) {
+            // The server answers even when the provider does not. More batches would
+            // fail the same way, so say so and keep the keyword results.
+            useLLMStore.getState().setConnectionStatus(llmConfig.provider as LLMProviderType, 'invalid');
+            break;
+          }
           appendMappingItems(response.mapping.items, response.pipeline_metadata);
           if (pipelineOffset === 0) {
             setPipelineMetadata(response.pipeline_metadata);
