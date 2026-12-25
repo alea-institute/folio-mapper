@@ -28,7 +28,7 @@ import {
   FolioUpdateModal,
   StalePresetBanner,
 } from '@folio-mapper/ui';
-import { useInputStore } from './store/input-store';
+import { useInputStore, watchInput } from './store/input-store';
 import { activeTabId, useMappingStore } from './store/mapping-store';
 import { useLLMStore } from './store/llm-store';
 import { useDemoStore } from './store/demo-store';
@@ -469,16 +469,21 @@ export function App() {
   // Track whether current pipeline run is LLM-enhanced (for overlay messaging)
   const [isPipelineRun, setIsPipelineRun] = useState(false);
 
+  const readText = async (text: string, column?: number) => {
+    setLoading(true);
+    const isCurrent = watchInput();
+    try {
+      const result = await parseText(text, column);
+      if (isCurrent()) setParseResult(result);
+    } catch (err) {
+      if (isCurrent()) setError(err instanceof Error ? err.message : 'Parse failed');
+    }
+  };
+
   const handleTextSubmit = async () => {
     // User-supplied text is real work → clear any demo session, allow the LLM.
     setIsDemoSession(false);
-    setLoading(true);
-    try {
-      const result = await parseText(textInput);
-      setParseResult(result);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Parse failed');
-    }
+    await readText(textInput);
   };
 
   // A reload drops the uploaded file, so only a paste can be read again after one.
@@ -491,12 +496,7 @@ export function App() {
       if (selectedFile) await upload(selectedFile, column, parseResult.sheet);
       return;
     }
-    setLoading(true);
-    try {
-      setParseResult(await parseText(textInput, column));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Parse failed');
-    }
+    await readText(textInput, column);
   };
 
   const handleGenerateSynthetic = async (count: number) => {
@@ -506,6 +506,7 @@ export function App() {
     setIsDemoSession(false);
     setSyntheticError(null);
     setIsGeneratingSynthetic(true);
+    const isCurrent = watchInput();
     try {
       const result = await fetchSyntheticData(count, {
         provider: llmState.activeProvider,
@@ -513,7 +514,7 @@ export function App() {
         base_url: cfg.baseUrl || null,
         model: cfg.model || null,
       });
-      setTextInput(result.text);
+      if (isCurrent()) setTextInput(result.text);
     } catch (err) {
       setSyntheticError(err instanceof Error ? err.message : 'Synthetic generation failed');
     } finally {
@@ -558,16 +559,9 @@ export function App() {
     // Real (lean) exemplar parse → genuine work, allow the LLM.
     setIsDemoSession(false);
     setLoadingExemplarId(id);
-    setLoading(true);
     setTextInput(exemplar.text);
-    try {
-      const result = await parseText(exemplar.text);
-      setParseResult(result);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Parse failed');
-    } finally {
-      setLoadingExemplarId(null);
-    }
+    await readText(exemplar.text);
+    setLoadingExemplarId(null);
   };
 
   const handleContinue = async () => {
