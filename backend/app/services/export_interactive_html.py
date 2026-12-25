@@ -43,7 +43,13 @@ def _build_mapping_data(request: ExportRequest) -> dict[str, list[dict]]:
                 "definition": concept.definition or "",
                 "alternative_labels": concept.alternative_labels,
                 "examples": concept.examples,
-                "hierarchy_path": concept.hierarchy_path,
+                # The view places a concept below its branch. A branch that was mapped
+                # itself, or a concept without a path, needs a place there as well.
+                "hierarchy_path": (
+                    concept.hierarchy_path
+                    if len(concept.hierarchy_path) > 1
+                    else [concept.branch, concept.label]
+                ),
             })
         mapping[str(row.item_index)] = concepts
     return mapping
