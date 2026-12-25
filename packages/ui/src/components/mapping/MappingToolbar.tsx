@@ -46,8 +46,9 @@ export function MappingToolbar({
   // Defensive defaults in case store hydration provides undefined
   const safeTopN = topN ?? 5;
   const safeDefaultTopN = defaultTopN ?? 5;
-  const completedCount = Object.values(nodeStatuses).filter((s) => s === 'completed').length;
-  const progressPercent = totalItems > 0 ? Math.round((completedCount / totalItems) * 100) : 0;
+  // A skipped item needs no more work, so a list with one can still reach 100%.
+  const decidedCount = Object.values(nodeStatuses).filter((s) => s !== 'pending').length;
+  const progressPercent = totalItems > 0 ? Math.round((decidedCount / totalItems) * 100) : 0;
 
   return (
     <div className="border-b border-gray-200 bg-white px-4 py-3">
