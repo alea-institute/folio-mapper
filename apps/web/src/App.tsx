@@ -38,11 +38,11 @@ import {
   detectStalePreset,
 } from './exemplar/demos';
 import { loadSessionFromObject } from './hooks/useSession';
-import { createTabId } from './store/tab-identity';
 import { resolveLlmConfig } from './lib/llm-config';
 import { useSaveStatus } from './store/session-storage';
 import { readRegistry, deleteFromRegistry, renameSession } from './store/session-registry';
 import type { SessionRecord } from './store/session-registry';
+import { createTabId } from './store/tab-identity';
 import { useFileUpload } from './hooks/useFileUpload';
 import { useTextDetection } from './hooks/useTextDetection';
 import { useFolioWarmup } from './hooks/useFolioWarmup';
