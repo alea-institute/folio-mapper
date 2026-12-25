@@ -150,7 +150,8 @@ async function confirmWithoutSessions(): Promise<boolean> {
     detail:
       "Another program is using the network port that FOLIO Mapper keeps for itself. " +
       "Your sessions are safe. To see them, quit, close the other program or restart " +
-      "your computer, and open FOLIO Mapper again.",
+      "your computer, and open FOLIO Mapper again. If you open without them, " +
+      "the work you do now will not be there next time.",
     buttons: ["Quit", "Open Without Them"],
     defaultId: 0,
     cancelId: 0,
