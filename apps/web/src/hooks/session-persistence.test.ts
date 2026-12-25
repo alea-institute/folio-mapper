@@ -97,6 +97,13 @@ describe('tab identity', () => {
     expect(registry()).toMatchObject([{ totalNodes: 1, sourceFile: 'Pasted text' }]);
   });
 
+  it('saves within about a second of a change', async () => {
+    const { input } = await openTab();
+    act(() => input.getState().setTextInput('first'));
+    act(() => void vi.advanceTimersByTime(1100));
+    expect(registry()).toHaveLength(1);
+  });
+
   it('opens and saves on plain HTTP, where browsers offer no randomUUID', async () => {
     vi.stubGlobal('crypto', {
       getRandomValues: (bytes: Uint8Array) => bytes.fill(++ids),

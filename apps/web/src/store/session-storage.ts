@@ -2,9 +2,16 @@ import type { BranchGroup, FolioCandidate, ItemMappingResult, MappingResponse, S
 import type { PersistStorage, StorageValue } from 'zustand/middleware';
 import { Deflate, inflateSync, strFromU8, strToU8 } from 'fflate';
 import { create } from 'zustand';
+import { backUpSoon } from './session-backup';
 import { dropSupersededSessions } from './session-registry';
 
-const SAVE_INTERVAL_MS = 5000;
+/**
+ * The wait after a change. A long session takes about a second to save, so it waits
+ * longer, and saving never takes more than a small share of the time.
+ */
+const MIN_WAIT_MS = 1000;
+const MAX_WAIT_MS = 5000;
+const WAIT_PER_SAVE_MS = 5;
 
 /** Longest stretch of a background save before the page gets its turn. */
 const SLICE_MS = 8;
@@ -315,6 +322,7 @@ export function createSessionStorage<S extends object>(opts?: {
   const saved = new Map<string, S>();
   const unreadable = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let wait = MIN_WAIT_MS;
   let work: { name: string; value: StorageValue<S>; steps: Generator<void, string> }[] = [];
 
   const write = (name: string, value: StorageValue<S>, raw: string) => {
@@ -336,6 +344,7 @@ export function createSessionStorage<S extends object>(opts?: {
     saved.set(name, value.state);
     reportSave(name, true);
     opts?.onWrite?.(name);
+    backUpSoon();
   };
 
   /** Also ends a background save. Whatever it had not stored is still pending. */
@@ -357,6 +366,7 @@ export function createSessionStorage<S extends object>(opts?: {
 
   const saveInBackground = () => {
     const started = new Map(pending);
+    const startedAt = performance.now();
     work = [...pending].map(([name, value]) => ({ name, value, steps: serializeInSteps(value) }));
     const runSlice = () => {
       // Without this, an error below would leave the timer set and end autosave.
@@ -376,9 +386,10 @@ export function createSessionStorage<S extends object>(opts?: {
           return;
         }
       }
+      wait = Math.min(MAX_WAIT_MS, Math.max(MIN_WAIT_MS, (performance.now() - startedAt) * WAIT_PER_SAVE_MS));
       // Changes made during this save wait for the next one.
       const changed = [...pending].some(([name, value]) => started.get(name) !== value);
-      timer = changed ? setTimeout(saveInBackground, SAVE_INTERVAL_MS) : null;
+      timer = changed ? setTimeout(saveInBackground, wait) : null;
     };
     runSlice();
   };
@@ -406,7 +417,7 @@ export function createSessionStorage<S extends object>(opts?: {
       const latest = pending.get(name)?.state ?? saved.get(name);
       if (latest && sameFields(latest, value.state)) return;
       pending.set(name, value);
-      timer ??= setTimeout(saveInBackground, SAVE_INTERVAL_MS);
+      timer ??= setTimeout(saveInBackground, wait);
     },
 
     removeItem(name) {
@@ -417,6 +428,7 @@ export function createSessionStorage<S extends object>(opts?: {
       unreadable.delete(name);
       reportSave(name, true);
       localStorage.removeItem(name);
+      backUpSoon();
     },
   };
 }
