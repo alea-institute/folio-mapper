@@ -66,6 +66,13 @@ def detect_hierarchy(rows: list[list[str]]) -> bool:
 _MIN_INDENTED_SHARE = 0.25
 # Three letters, or one letter of a script that writes words with fewer.
 _WORD = re.compile(r"[^\W\d_]{3}|[^\W\d_a-zA-Z]")
+# Cells that name a column. An outline's first row holds labels instead.
+_COLUMN_NAME = re.compile(
+    r"(?:.* )?(?:id|ids|iri|name|description|notes?)"
+    r"|code|label|number|no\.?|#|definition|comments?|category|type|status|owner"
+    r"|topic|subtopic|sub-topic|subcategory|term|(?:practice )?area|area of law",
+    re.IGNORECASE,
+)
 
 
 def _blank_repeated_parents(rows: list[list[str]]) -> list[list[str]]:
@@ -117,7 +124,11 @@ def opens_with_parent(rows: list[list[str]]) -> bool:
     """True if the first row is an outline's first parent, so it cannot be a header.
 
     The row below a header starts at the top level. A row below a parent may not.
+    A header above an unfilled column looks the same, so its wording decides.
     """
+    first = next((row for row in rows if any(c.strip() for c in row)), [])
+    if any(_COLUMN_NAME.fullmatch(cell.strip()) for cell in first):
+        return False
     outline = read_outline(rows)
     if outline is None:
         return False
