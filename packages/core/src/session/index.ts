@@ -28,6 +28,8 @@ export interface SessionFile {
   parse_result: ParseResult | null;
   mapping_response: MappingResponse | null;
   pipeline_metadata: PipelineItemMetadata[] | null;
+  /** Items that the model did not check. Files from earlier versions lack the list. */
+  unchecked_items?: number[];
 
   // User progress
   selections: Record<number, string[]>;

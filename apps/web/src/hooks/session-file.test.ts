@@ -1,9 +1,10 @@
 import type { ItemMappingResult, MappingResponse, ParseResult, SessionFile } from '@folio-mapper/core';
-import { beforeEach, expect, it } from 'vitest';
+import { renderHook } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { useInputStore } from '../store/input-store';
 import { useMappingStore } from '../store/mapping-store';
 import { sessionToText } from '../store/session-storage';
-import { loadSessionFromObject } from './useSession';
+import { loadSessionFromObject, useSession } from './useSession';
 
 const row = (index: number): ItemMappingResult => ({
   item_index: index,
@@ -111,4 +112,27 @@ it.each([
   damage(data.mapping_response);
   expect(loadSessionFromObject(data)).toBeNull();
   expect(useMappingStore.getState().totalItems).toBe(10);
+});
+
+it('a saved file keeps the items that the model did not check', async () => {
+  const save = vi.fn<(file: Blob) => string>(() => 'blob:session');
+  Object.assign(URL, { createObjectURL: save, revokeObjectURL: () => {} });
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  useInputStore.getState().setScreen('mapping');
+  useMappingStore.setState({ uncheckedItems: [3, 7] });
+
+  renderHook(() => useSession()).result.current.downloadSession();
+  click.mockRestore();
+  const text = await new Promise<string>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.readAsText(save.mock.calls[0][0]);
+  });
+  useMappingStore.getState().resetMapping();
+  loadSessionFromObject(JSON.parse(text));
+  expect(useMappingStore.getState().uncheckedItems).toEqual([3, 7]);
+
+  // An earlier version did not save the list.
+  loadSessionFromObject({ ...JSON.parse(text), unchecked_items: undefined });
+  expect(useMappingStore.getState().uncheckedItems).toEqual([]);
 });
