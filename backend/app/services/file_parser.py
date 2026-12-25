@@ -24,6 +24,8 @@ ALLOWED_EXTENSIONS = {".xlsx", ".csv", ".tsv", ".txt", ".md"}
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 MAX_ROWS = 50_000
 MAX_COLUMNS = 50
+# Excel's own last row. Blank rows up to here are skipped; no real sheet goes past it.
+MAX_SHEET_ROWS = 1_048_576
 # Blank formatted cells are skipped, but a sheet made of them must not run without end.
 MAX_SCANNED_CELLS = 25_000_000
 
@@ -133,6 +135,8 @@ def _collect_rows(source: Iterable[Sequence[object]]) -> list[list[str]]:
     rows: list[list[str]] = []
     scanned_cells = 0
     for row_number, row in enumerate(source, start=1):
+        if row_number > MAX_SHEET_ROWS:
+            raise _too_many_rows(row_number)
         width = _filled_width(row)
         if width:
             _validate_row_dimensions(row_number, width)
@@ -147,11 +151,13 @@ def _collect_rows(source: Iterable[Sequence[object]]) -> list[list[str]]:
     return rows
 
 
+def _too_many_rows(row_number: int) -> _DimensionError:
+    return _DimensionError(f"File has too many rows ({row_number:,}). Maximum is {MAX_ROWS:,}.")
+
+
 def _validate_row_dimensions(row_number: int, column_count: int) -> None:
     if row_number > MAX_ROWS:
-        raise _DimensionError(
-            f"File has too many rows ({row_number:,}). Maximum is {MAX_ROWS:,}."
-        )
+        raise _too_many_rows(row_number)
     if column_count > MAX_COLUMNS:
         raise _DimensionError(
             f"Row {row_number} has too many columns ({column_count}). Maximum is {MAX_COLUMNS}."

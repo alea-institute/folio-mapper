@@ -1,3 +1,5 @@
+import asyncio
+import threading
 from codecs import BOM_UTF16_LE
 from pathlib import Path
 
@@ -5,6 +7,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.main import app
+from app.models.parse_models import ParseItem, ParseResult
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -136,3 +139,33 @@ async def test_upload_unsupported_type(client: AsyncClient):
         files={"file": ("file.pdf", b"data", "application/pdf")},
     )
     assert resp.status_code == 400
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("parser", "path", "payload"),
+    [
+        ("parse_file", "/api/parse/file", {"files": {"file": ("a.csv", b"Tax", "text/csv")}}),
+        ("parse_text", "/api/parse/text", {"json": {"text": "Tax"}}),
+    ],
+)
+async def test_other_requests_run_while_a_list_is_parsed(
+    client: AsyncClient, monkeypatch, parser, path, payload
+):
+    started, release = threading.Event(), threading.Event()
+    released_in_time: list[bool] = []
+
+    def slow_parser(*_args) -> ParseResult:
+        started.set()
+        released_in_time.append(release.wait(timeout=2))
+        return ParseResult(format="flat", items=[ParseItem(text="Tax", index=0)], total_items=1)
+
+    monkeypatch.setattr(f"app.routers.parse.{parser}", slow_parser)
+    upload = asyncio.create_task(client.post(path, **payload))
+    assert await asyncio.to_thread(started.wait, 5)
+
+    assert (await client.get("/api/health")).status_code == 200
+    release.set()
+
+    assert (await upload).status_code == 200
+    assert released_in_time == [True]
