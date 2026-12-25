@@ -49,6 +49,26 @@ export interface SessionFile {
   review_queue: ReviewEntry[];
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function field(value: unknown, name: string): unknown {
+  return isRecord(value) ? value[name] : undefined;
+}
+
+function isListOf(value: unknown, check: (entry: unknown) => boolean): boolean {
+  return Array.isArray(value) && value.every(check);
+}
+
+/** A row's result, or null for a row whose results never arrived. */
+function isResult(value: unknown): boolean {
+  return (
+    value === null ||
+    isListOf(field(value, 'branch_groups'), (group) => isListOf(field(group, 'candidates'), isRecord))
+  );
+}
+
 export function validateSession(data: unknown): SessionFile | null {
   if (!data || typeof data !== 'object') return null;
   const d = data as Record<string, unknown>;
@@ -62,6 +82,11 @@ export function validateSession(data: unknown): SessionFile | null {
 
   // Must have a valid screen value
   if (!['input', 'confirming', 'mapping'].includes(d.screen as string)) return null;
+
+  // Check the parts that every screen reads. Older files may lack them; damaged
+  // ones must not reach a screen, because the app would save the damage.
+  if (d.parse_result != null && !isListOf(field(d.parse_result, 'items'), isRecord)) return null;
+  if (d.mapping_response != null && !isListOf(field(d.mapping_response, 'items'), isResult)) return null;
 
   return d as unknown as SessionFile;
 }
