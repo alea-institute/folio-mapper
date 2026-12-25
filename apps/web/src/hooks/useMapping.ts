@@ -197,7 +197,8 @@ export function useMapping() {
             useLLMStore.getState().setConnectionStatus(llmConfig.provider as LLMProviderType, 'invalid');
             break;
           }
-          checkedItems += batch.length;
+          // The server also answers for an item that the provider did not check.
+          checkedItems += batch.length - (sent - answered);
           failedInARow = 0;
           appendMappingItems(response.mapping.items, response.pipeline_metadata);
           if (pipelineOffset === 0) {

@@ -108,3 +108,22 @@ it('reports nothing after a complete run, also when an earlier run failed', asyn
   await runWithFailures(1);
   expect(await runWithFailures()).toEqual({ requests: 5, unchecked: 0 });
 });
+
+it.each([
+  ['the only item', items.slice(0, 1), () => true, 1],
+  ['one item of a list', items, (i: ParseItem) => i.index === 1, 1],
+  ['every item', items, () => true, 4],
+])('counts an item that the provider did not answer: %s', async (_name, list, failed, unchecked) => {
+  await run((i) => ({ stage3_judged_count: 2, judge_unavailable: failed(i) }), list);
+  expect(useMappingStore.getState().uncheckedItemCount).toBe(unchecked);
+});
+
+it('drops the count when another session is resumed', async () => {
+  expect(await runWithFailures(1)).toMatchObject({ unchecked: 2 });
+  localStorage.setItem(
+    useMappingStore.persist.getOptions().name!,
+    JSON.stringify({ state: { mappingResponse: { ...answer(items), total_items: 4 } }, version: 0 }),
+  );
+  await useMappingStore.persist.rehydrate();
+  expect(useMappingStore.getState().uncheckedItemCount).toBe(0);
+});

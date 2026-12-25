@@ -723,15 +723,15 @@ export function App() {
             onDismiss={dismissStalePresetWarning}
           />
         )}
-        {screen === 'mapping' && mappingState.uncheckedItemCount > 0 && (
-          <p
-            role="status"
-            className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-sm text-amber-800"
-          >
-            The model did not check {mappingState.uncheckedItemCount} of {mappingState.totalItems} items.
-            Those items show search matches only.
-          </p>
-        )}
+        {/* Always present: screen readers announce changes in a status that already exists. */}
+        <div role="status">
+          {mappingState.uncheckedItemCount > 0 && (
+            <p className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-sm text-amber-800">
+              The model did not check {mappingState.uncheckedItemCount} of {mappingState.totalItems} items.
+              Those items show search matches only.
+            </p>
+          )}
+        </div>
         {settingsModal}
         {showFolioModal && owlUpdateRaw && (
           <FolioUpdateModal

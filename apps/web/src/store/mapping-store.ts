@@ -751,6 +751,7 @@ export const useMappingStore = create<MappingState>()(
           error: null,
           // On recovery, batch loading is no longer in progress
           isBatchLoading: false,
+          uncheckedItemCount: 0,
           batchLoadingError: null,
           loadedItemCount: p.loadedItemCount ?? (p.mappingResponse?.items?.filter(Boolean).length ?? 0),
         };
