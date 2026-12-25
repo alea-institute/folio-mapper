@@ -190,10 +190,10 @@ def _apply_update() -> None:
     branch = _branch()
 
     try:
-        from folio import FOLIO
+        from app.services.folio_search import SearchableFOLIO
 
         # Build a fresh FOLIO instance (bypasses cache, downloads from GitHub)
-        new_folio = FOLIO(use_cache=False, github_repo_branch=branch)
+        new_folio = SearchableFOLIO(use_cache=False, github_repo_branch=branch)
         _concept_count = len(new_folio.classes)
         _label_count = sum(1 + len(c.alternative_labels or []) for c in new_folio.classes)
         _branch_count = _count_branches(new_folio)

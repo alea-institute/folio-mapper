@@ -9,6 +9,7 @@ For each mandatory branch:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 
@@ -151,14 +152,18 @@ async def run_mandatory_fallback(
             continue
 
         # Step 1: Permissive local search
-        local_results = _search_within_branch(folio, item_text, branch_hashes, threshold=0.1)
+        local_results = await asyncio.to_thread(
+            _search_within_branch, folio, item_text, branch_hashes, threshold=0.1,
+        )
         seen: dict[str, tuple[object, float]] = {}
         for iri_hash, owl_class, score in local_results:
             if iri_hash not in seen or score > seen[iri_hash][1]:
                 seen[iri_hash] = (owl_class, score)
 
         # Step 1.5: OWL see_also traversal — find cross-branch references into this branch
-        sa_results = _see_also_within_branch(folio, item_text, branch_hashes, set(seen.keys()))
+        sa_results = await asyncio.to_thread(
+            _see_also_within_branch, folio, item_text, branch_hashes, set(seen.keys()),
+        )
         for iri_hash, owl_class, score in sa_results:
             if iri_hash not in seen or score > seen[iri_hash][1]:
                 seen[iri_hash] = (owl_class, score)
@@ -219,7 +224,9 @@ async def run_mandatory_fallback(
         if len(seen) < _MAX_PER_BRANCH and llm_config is not None:
             suggested_labels = await _llm_suggest_labels(item_text, branch_name, llm_config, api_key=api_key)
             for label in suggested_labels:
-                llm_results = _search_within_branch(folio, label, branch_hashes, threshold=0.1)
+                llm_results = await asyncio.to_thread(
+                    _search_within_branch, folio, label, branch_hashes, threshold=0.1,
+                )
                 for iri_hash, owl_class, score in llm_results:
                     # Re-score against original item_text for consistency
                     content_words = _content_words(item_text)
