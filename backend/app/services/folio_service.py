@@ -75,32 +75,43 @@ def _extract_iri_hash(iri: str) -> str:
     return iri.rsplit("/", 1)[-1]
 
 
-def _init_branch_roots() -> None:
-    """Build the mapping of branch root IRI hashes to display names.
+def _find_branch_roots(folio: FOLIO) -> dict[str, str]:
+    """Return the mapping of branch root IRI hashes to display names.
 
     Uses FOLIO_TYPE_IRIS as the primary source, then discovers any additional
     root classes (sub_class_of = owl:Thing) not in the enum.
     """
-    global _branch_root_iris
-    _branch_root_iris.clear()
+    roots: dict[str, str] = {}
 
     # Primary: from the library's enum
     for ft, iri_hash in FOLIO_TYPE_IRIS.items():
-        display_name = get_branch_display_name(ft.name)
-        _branch_root_iris[iri_hash] = display_name
+        roots[iri_hash] = get_branch_display_name(ft.name)
 
     # Secondary: discover any additional root classes from the ontology
     # (classes whose sub_class_of is owl:Thing but not in FOLIO_TYPE_IRIS)
-    if _folio_instance:
-        owl_thing = "http://www.w3.org/2002/07/owl#Thing"
-        for owl_class in _folio_instance.classes:
-            iri_hash = _extract_iri_hash(owl_class.iri)
-            if iri_hash in _branch_root_iris:
-                continue
-            if owl_class.sub_class_of and owl_class.sub_class_of == [owl_thing]:
-                label = owl_class.label or iri_hash
-                _branch_root_iris[iri_hash] = label
-                logger.info("Discovered additional branch root: %s (%s)", label, iri_hash)
+    owl_thing = "http://www.w3.org/2002/07/owl#Thing"
+    for owl_class in folio.classes:
+        iri_hash = _extract_iri_hash(owl_class.iri)
+        if iri_hash in roots:
+            continue
+        if owl_class.sub_class_of and owl_class.sub_class_of == [owl_thing]:
+            label = owl_class.label or iri_hash
+            roots[iri_hash] = label
+            logger.info("Discovered additional branch root: %s (%s)", label, iri_hash)
+    return roots
+
+
+def _publish_folio(folio: FOLIO) -> None:
+    """Make an ontology the current one, with the branches that belong to it.
+
+    Other threads search while this runs. The branches come first, because a
+    concept looked up without them would be remembered as "Unknown". The caller
+    holds the lock.
+    """
+    global _folio_instance, _branch_root_iris, _branch_cache
+    _branch_root_iris = _find_branch_roots(folio)
+    _branch_cache = {}
+    _folio_instance = folio
 
 
 # Map display names → FOLIOTypes enum names (for branch resolution)
@@ -213,7 +224,7 @@ def get_folio() -> FOLIO:
 
     Raises OntologyUnavailableError if loading fails. The next call tries again.
     """
-    global _folio_instance, _folio_loading, _folio_error
+    global _folio_loading, _folio_error
     if _folio_instance is not None:
         return _folio_instance
 
@@ -225,8 +236,7 @@ def get_folio() -> FOLIO:
         _folio_error = None
         try:
             logger.info("Loading FOLIO ontology from GitHub...")
-            _folio_instance = _load_folio()
-            _init_branch_roots()
+            _publish_folio(_load_folio())
             logger.info("FOLIO ontology loaded: %d classes", len(_folio_instance.classes))
             return _folio_instance
         except Exception as e:
@@ -301,16 +311,13 @@ async def warmup_folio() -> FolioStatus:
 
 def reload_folio(new_instance: FOLIO) -> None:
     """Hot-swap the FOLIO singleton with a new instance. Thread-safe."""
-    global _folio_instance, _folio_loading, _folio_error, _folio_is_substitute
+    global _folio_loading, _folio_error, _folio_is_substitute
     with _folio_lock:
-        _folio_instance = new_instance
+        _publish_folio(new_instance)
         _folio_is_substitute = False
         _folio_error = None
         _folio_loading = False
     # Clear ALL derived caches
-    _branch_cache.clear()
-    _branch_root_iris.clear()
-    _init_branch_roots()
     _resolve_branch_level_hashes.cache_clear()
     _get_branch_level_labels.cache_clear()
     logger.info("FOLIO instance hot-swapped: %d classes", len(new_instance.classes))
@@ -318,17 +325,22 @@ def reload_folio(new_instance: FOLIO) -> None:
 
 def get_branch_for_class(folio: FOLIO, iri_hash: str) -> str:
     """Walk parent chain to find which branch a class belongs to. Cached."""
-    if iri_hash in _branch_cache:
-        return _branch_cache[iri_hash]
+    # An update may replace these while a search still uses the previous ontology,
+    # whose answers do not belong in the new cache.
+    cache, roots = _branch_cache, _branch_root_iris
+    if folio is not _folio_instance:
+        cache = {}
+    if iri_hash in cache:
+        return cache[iri_hash]
 
     # Check if this IS a branch root
-    if iri_hash in _branch_root_iris:
-        _branch_cache[iri_hash] = _branch_root_iris[iri_hash]
-        return _branch_root_iris[iri_hash]
+    if iri_hash in roots:
+        cache[iri_hash] = roots[iri_hash]
+        return roots[iri_hash]
 
     owl_class = folio[iri_hash]
     if not owl_class or not owl_class.sub_class_of:
-        _branch_cache[iri_hash] = "Unknown"
+        cache[iri_hash] = "Unknown"
         return "Unknown"
 
     # Walk up the parent chain (max 20 levels to avoid infinite loops)
@@ -346,9 +358,9 @@ def get_branch_for_class(folio: FOLIO, iri_hash: str) -> str:
                 continue
             visited.add(parent_hash)
 
-            if parent_hash in _branch_root_iris:
-                branch_name = _branch_root_iris[parent_hash]
-                _branch_cache[iri_hash] = branch_name
+            if parent_hash in roots:
+                branch_name = roots[parent_hash]
+                cache[iri_hash] = branch_name
                 return branch_name
 
             parent_class = folio[parent_hash]
@@ -357,7 +369,7 @@ def get_branch_for_class(folio: FOLIO, iri_hash: str) -> str:
 
         current_parents = next_parents
 
-    _branch_cache[iri_hash] = "Unknown"
+    cache[iri_hash] = "Unknown"
     return "Unknown"
 
 
