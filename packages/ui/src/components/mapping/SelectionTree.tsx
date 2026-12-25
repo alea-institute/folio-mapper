@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react';
 import type { BranchGroup, FolioCandidate } from '@folio-mapper/core';
 import { ConfidenceBadge } from './ConfidenceBadge';
+import { pathBelowBranch } from '../../utils/concept-tree';
 
 // --- Hierarchy tree data structure (same as CandidateTree) ---
 
@@ -15,9 +16,7 @@ function buildHierarchyTree(candidates: FolioCandidate[]): HierarchyNode[] {
   const roots: HierarchyNode[] = [];
 
   for (const candidate of candidates) {
-    // Skip the first element (branch root — already shown as the section header)
-    const segments = candidate.hierarchy_path.slice(1);
-    if (segments.length === 0) continue;
+    const segments = pathBelowBranch(candidate);
 
     let siblings = roots;
     for (let i = 0; i < segments.length; i++) {
