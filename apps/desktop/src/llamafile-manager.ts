@@ -4,7 +4,8 @@ import * as https from "https";
 import * as http from "http";
 import * as path from "path";
 import log from "electron-log";
-import type { ModelCatalogEntry, ModelStatus } from "./model-catalog";
+import { download, type DownloadProgress } from "./download";
+import type { ModelCatalogEntry, ModelDownloadState, ModelStatus } from "./model-catalog";
 import { MODEL_CATALOG } from "./model-catalog";
 
 const GITHUB_API_RELEASES =
@@ -36,19 +37,26 @@ interface VersionInfo {
   updated: string;
 }
 
+interface ModelDownload {
+  controller: AbortController;
+  progress?: DownloadProgress;
+}
+
 interface LlamafileConfig {
   activeModelId: string | null;
 }
 
 export class LlamafileManager {
   private process: ChildProcess | null = null;
-  private activeRequest: http.ClientRequest | null = null;
+  private runtimeDownload: AbortController | null = null;
   private stopped = false;
   private port: number;
   private basePath: string;
   private status: LlamafileStatus = { state: "idle" };
-  private modelDownloadProgress: Map<string, { bytesDownloaded: number; bytesTotal: number }> = new Map();
-  private modelDownloadRequests: Map<string, http.ClientRequest> = new Map();
+  private modelDownloads = new Map<string, ModelDownload>();
+  private failedModelDownloads = new Set<string>();
+  /** The model that `setup` downloads, for the overall status. */
+  private setupModelId: string | null = null;
 
   constructor(basePath: string, port: number) {
     this.basePath = basePath;
@@ -56,6 +64,10 @@ export class LlamafileManager {
   }
 
   getStatus(): LlamafileStatus {
+    const { state } = this.status;
+    if (state === "downloading-model" && this.setupModelId) {
+      return { ...this.status, progress: this.modelDownloads.get(this.setupModelId)?.progress };
+    }
     return { ...this.status };
   }
 
@@ -130,8 +142,10 @@ export class LlamafileManager {
         downloaded = stats.size > MIN_MODEL_SIZE;
       }
 
-      const progress = this.modelDownloadProgress.get(entry.id);
-      const isDownloading = this.modelDownloadRequests.has(entry.id);
+      const current = this.modelDownloads.get(entry.id);
+      let downloadState: ModelDownloadState = downloaded ? "complete" : "idle";
+      if (current) downloadState = "downloading";
+      else if (!downloaded && this.failedModelDownloads.has(entry.id)) downloadState = "error";
 
       return {
         id: entry.id,
@@ -143,8 +157,8 @@ export class LlamafileManager {
         downloaded,
         active: config.activeModelId === entry.id ||
           (!config.activeModelId && !!entry.recommended && downloaded),
-        downloadState: isDownloading ? "downloading" as const : downloaded ? "complete" as const : "idle" as const,
-        downloadProgress: progress ? { ...progress } : undefined,
+        downloadState,
+        downloadProgress: current?.progress,
       };
     });
   }
@@ -155,52 +169,61 @@ export class LlamafileManager {
     const entry = MODEL_CATALOG.find((m) => m.id === modelId);
     if (!entry) throw new Error(`Unknown model: ${modelId}`);
 
-    if (this.modelDownloadRequests.has(modelId)) {
+    await this.fetchModel(entry);
+  }
+
+  /** Download a model. `setup` and the user share one download per model. */
+  private async fetchModel(entry: ModelCatalogEntry): Promise<void> {
+    if (this.modelDownloads.has(entry.id)) {
       throw new Error(`Already downloading: ${entry.name}`);
     }
-
-    const modelsDir = path.join(this.basePath, "models");
-    fs.mkdirSync(modelsDir, { recursive: true });
-
-    const modelPath = path.join(modelsDir, entry.filename);
+    const current: ModelDownload = { controller: new AbortController() };
+    this.modelDownloads.set(entry.id, current);
+    this.failedModelDownloads.delete(entry.id);
     log.info(`[llamafile] Downloading model ${entry.name}...`);
 
-    await this.downloadModelFile(modelId, entry.url, modelPath, entry.sizeBytes);
+    const modelsDir = path.join(this.basePath, "models");
+    const modelPath = path.join(modelsDir, entry.filename);
+    try {
+      fs.mkdirSync(modelsDir, { recursive: true });
+      await download(entry.url, modelPath, {
+        signal: current.controller.signal,
+        expectedSize: entry.sizeBytes,
+        onProgress: (progress) => {
+          current.progress = progress;
+        },
+      });
 
-    // Validate
-    const downloadedSize = fs.statSync(modelPath).size;
-    if (downloadedSize < MIN_MODEL_SIZE) {
-      fs.unlinkSync(modelPath);
-      throw new Error(
-        `Model download appears corrupt (${(downloadedSize / 1024 / 1024).toFixed(1)} MB). ` +
-        `Expected at least ${MIN_MODEL_SIZE / 1024 / 1024} MB.`
-      );
+      const size = fs.statSync(modelPath).size;
+      if (size < MIN_MODEL_SIZE) {
+        fs.unlinkSync(modelPath);
+        throw new Error(
+          `Model download appears corrupt (${(size / 1024 / 1024).toFixed(1)} MB). ` +
+          `Expected at least ${MIN_MODEL_SIZE / 1024 / 1024} MB.`
+        );
+      }
+      log.info(`[llamafile] Model ${entry.name} downloaded (${(size / 1024 / 1024 / 1024).toFixed(1)} GB)`);
+    } catch (err) {
+      if (!current.controller.signal.aborted) this.failedModelDownloads.add(entry.id);
+      log.error(`[llamafile] Model ${entry.name} did not download:`, err);
+      throw err;
+    } finally {
+      this.modelDownloads.delete(entry.id);
     }
-
-    log.info(`[llamafile] Model ${entry.name} downloaded (${(downloadedSize / 1024 / 1024 / 1024).toFixed(1)} GB)`);
   }
 
   deleteModel(modelId: string): void {
     const entry = MODEL_CATALOG.find((m) => m.id === modelId);
     if (!entry) throw new Error(`Unknown model: ${modelId}`);
 
-    // Cancel download if in progress
-    const req = this.modelDownloadRequests.get(modelId);
-    if (req) {
-      req.destroy();
-      this.modelDownloadRequests.delete(modelId);
-      this.modelDownloadProgress.delete(modelId);
-    }
+    this.modelDownloads.get(modelId)?.controller.abort();
+    this.failedModelDownloads.delete(modelId);
 
     const modelPath = path.join(this.basePath, "models", entry.filename);
-    const tmpPath = modelPath + ".tmp";
 
     if (fs.existsSync(modelPath)) {
       fs.unlinkSync(modelPath);
       log.info(`[llamafile] Deleted model: ${entry.name}`);
-    }
-    if (fs.existsSync(tmpPath)) {
-      fs.unlinkSync(tmpPath);
     }
 
     // Clear active model if this was active
@@ -313,7 +336,18 @@ export class LlamafileManager {
     }
 
     log.info(`[llamafile] Downloading runtime ${latestVersion} (${asset.name})...`);
-    await this.downloadFile(asset.browser_download_url, localBinaryPath, asset.size);
+    this.runtimeDownload = new AbortController();
+    try {
+      await download(asset.browser_download_url, localBinaryPath, {
+        signal: this.runtimeDownload.signal,
+        expectedSize: asset.size,
+        onProgress: (progress) => {
+          this.status = { ...this.status, progress };
+        },
+      });
+    } finally {
+      this.runtimeDownload = null;
+    }
 
     // Make executable on non-Windows
     if (process.platform !== "win32") {
@@ -365,19 +399,8 @@ export class LlamafileManager {
       state: "downloading-model",
       runtimeVersion: this.status.runtimeVersion,
     };
-    log.info(`[llamafile] Downloading model ${activeEntry.name}...`);
-
-    await this.downloadFile(activeEntry.url, modelPath, activeEntry.sizeBytes);
-
-    // Validate downloaded model isn't a truncated/error file
-    const downloadedSize = fs.statSync(modelPath).size;
-    if (downloadedSize < MIN_MODEL_SIZE) {
-      fs.unlinkSync(modelPath);
-      throw new Error(
-        `Model download appears corrupt (${(downloadedSize / 1024 / 1024).toFixed(1)} MB). ` +
-        `Expected at least ${MIN_MODEL_SIZE / 1024 / 1024} MB. Will retry on next launch.`
-      );
-    }
+    this.setupModelId = activeEntry.id;
+    await this.fetchModel(activeEntry);
 
     // Set as active model
     const config = this.loadConfig();
@@ -386,7 +409,6 @@ export class LlamafileManager {
       this.saveConfig(config);
     }
 
-    log.info(`[llamafile] Model download complete (${(downloadedSize / 1024 / 1024 / 1024).toFixed(1)} GB)`);
     this.status = {
       ...this.status,
       state: "preparing",
@@ -461,13 +483,12 @@ export class LlamafileManager {
 
   async stop(): Promise<void> {
     this.stopped = true;
-    // Abort any in-progress download
-    if (this.activeRequest) {
-      this.activeRequest.destroy();
-      this.activeRequest = null;
-      log.info("[llamafile] Aborted in-progress download");
-    }
+    this.runtimeDownload?.abort();
+    for (const { controller } of this.modelDownloads.values()) controller.abort();
+    await this.stopServer();
+  }
 
+  private async stopServer(): Promise<void> {
     if (!this.process) return;
 
     log.info("[llamafile] Stopping server...");
@@ -505,8 +526,7 @@ export class LlamafileManager {
 
   /** Restart the server (stop + start). Used after model switch. */
   async restart(): Promise<void> {
-    await this.stop();
-    this.stopped = false;
+    await this.stopServer(); // Downloads of other models go on
     try {
       this.status = { state: "preparing" };
       await this.start();
@@ -593,191 +613,6 @@ export class LlamafileManager {
       };
 
       doRequest(url, 0);
-    });
-  }
-
-  private downloadFile(
-    url: string,
-    destPath: string,
-    knownSize?: number
-  ): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-      const tmpPath = destPath + ".tmp";
-
-      const doDownload = (downloadUrl: string, redirectCount: number) => {
-        if (redirectCount > 10) {
-          reject(new Error("Too many redirects"));
-          return;
-        }
-
-        const parsedUrl = new URL(downloadUrl);
-        const options: http.RequestOptions = {
-          hostname: parsedUrl.hostname,
-          path: parsedUrl.pathname + parsedUrl.search,
-          headers: { "User-Agent": "FOLIO-Mapper-Desktop" },
-        };
-
-        const onResponse = (res: http.IncomingMessage) => {
-          if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-            res.resume();
-            doDownload(res.headers.location, redirectCount + 1);
-            return;
-          }
-
-          if (res.statusCode !== 200) {
-            reject(new Error(`HTTP ${res.statusCode} downloading ${downloadUrl}`));
-            return;
-          }
-
-          const totalBytes = knownSize ||
-            (res.headers["content-length"]
-              ? parseInt(res.headers["content-length"], 10)
-              : 0);
-          let downloadedBytes = 0;
-
-          const file = fs.createWriteStream(tmpPath);
-
-          res.on("data", (chunk: Buffer) => {
-            downloadedBytes += chunk.length;
-            if (totalBytes > 0) {
-              this.status = {
-                ...this.status,
-                progress: {
-                  bytesDownloaded: downloadedBytes,
-                  bytesTotal: totalBytes,
-                },
-              };
-            }
-          });
-
-          res.pipe(file);
-
-          file.on("finish", () => {
-            file.close(() => {
-              fs.renameSync(tmpPath, destPath);
-              this.status = { ...this.status, progress: undefined };
-              resolve();
-            });
-          });
-
-          file.on("error", (err: Error) => {
-            file.close(() => {
-              try { fs.unlinkSync(tmpPath); } catch { /* ignore */ }
-              reject(err);
-            });
-          });
-        };
-
-        const onError = (err: Error) => {
-          try { fs.unlinkSync(tmpPath); } catch { /* ignore */ }
-          reject(err);
-        };
-
-        const req = parsedUrl.protocol === "https:"
-          ? https.get(options, onResponse)
-          : http.get(options, onResponse);
-        this.activeRequest = req;
-        req.on("error", onError);
-      };
-
-      doDownload(url, 0);
-    }).then(() => {
-      this.activeRequest = null;
-    }, (err) => {
-      this.activeRequest = null;
-      throw err;
-    });
-  }
-
-  /** Download a model file with per-model progress tracking. */
-  private downloadModelFile(
-    modelId: string,
-    url: string,
-    destPath: string,
-    knownSize?: number
-  ): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-      const tmpPath = destPath + ".tmp";
-
-      const doDownload = (downloadUrl: string, redirectCount: number) => {
-        if (redirectCount > 10) {
-          reject(new Error("Too many redirects"));
-          return;
-        }
-
-        const parsedUrl = new URL(downloadUrl);
-        const options: http.RequestOptions = {
-          hostname: parsedUrl.hostname,
-          path: parsedUrl.pathname + parsedUrl.search,
-          headers: { "User-Agent": "FOLIO-Mapper-Desktop" },
-        };
-
-        const onResponse = (res: http.IncomingMessage) => {
-          if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-            res.resume();
-            doDownload(res.headers.location, redirectCount + 1);
-            return;
-          }
-
-          if (res.statusCode !== 200) {
-            reject(new Error(`HTTP ${res.statusCode} downloading ${downloadUrl}`));
-            return;
-          }
-
-          const totalBytes = knownSize ||
-            (res.headers["content-length"]
-              ? parseInt(res.headers["content-length"], 10)
-              : 0);
-          let downloadedBytes = 0;
-
-          const file = fs.createWriteStream(tmpPath);
-
-          res.on("data", (chunk: Buffer) => {
-            downloadedBytes += chunk.length;
-            if (totalBytes > 0) {
-              this.modelDownloadProgress.set(modelId, {
-                bytesDownloaded: downloadedBytes,
-                bytesTotal: totalBytes,
-              });
-            }
-          });
-
-          res.pipe(file);
-
-          file.on("finish", () => {
-            file.close(() => {
-              fs.renameSync(tmpPath, destPath);
-              this.modelDownloadProgress.delete(modelId);
-              this.modelDownloadRequests.delete(modelId);
-              resolve();
-            });
-          });
-
-          file.on("error", (err: Error) => {
-            file.close(() => {
-              this.modelDownloadProgress.delete(modelId);
-              this.modelDownloadRequests.delete(modelId);
-              try { fs.unlinkSync(tmpPath); } catch { /* ignore */ }
-              reject(err);
-            });
-          });
-        };
-
-        const onError = (err: Error) => {
-          this.modelDownloadProgress.delete(modelId);
-          this.modelDownloadRequests.delete(modelId);
-          try { fs.unlinkSync(tmpPath); } catch { /* ignore */ }
-          reject(err);
-        };
-
-        const req = parsedUrl.protocol === "https:"
-          ? https.get(options, onResponse)
-          : http.get(options, onResponse);
-        this.modelDownloadRequests.set(modelId, req);
-        req.on("error", onError);
-      };
-
-      doDownload(url, 0);
     });
   }
 }
