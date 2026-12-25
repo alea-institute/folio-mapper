@@ -192,6 +192,29 @@ describe('mapping-store', () => {
     expect(state.selections[0]).not.toContain('Rtest1');
   });
 
+  it('acceptAllDefaults keeps the selections that the user edited', () => {
+    useMappingStore.getState().startMapping(mockResponse);
+    useMappingStore.getState().toggleCandidate(0, 'Rtest1'); // remove
+
+    useMappingStore.getState().acceptAllDefaults();
+
+    const state = useMappingStore.getState();
+    expect(state.selections[0]).toEqual([]);
+    expect(state.nodeStatuses).toEqual({ 0: 'completed', 1: 'completed' });
+  });
+
+  it('acceptAllDefaults keeps a skipped item skipped', () => {
+    useMappingStore.getState().startMapping(mockResponse);
+    const before = useMappingStore.getState().selections[0];
+    useMappingStore.getState().skipItem();
+
+    useMappingStore.getState().acceptAllDefaults();
+
+    const state = useMappingStore.getState();
+    expect(state.nodeStatuses).toEqual({ 0: 'skipped', 1: 'completed' });
+    expect(state.selections[0]).toEqual(before);
+  });
+
   it('setTopN updates topN', () => {
     useMappingStore.getState().setTopN(10);
     expect(useMappingStore.getState().topN).toBe(10);

@@ -354,7 +354,7 @@ export const useMappingStore = create<MappingState>()(
       },
 
       acceptAllDefaults: () => {
-        const { mappingResponse, defaultTopN, branchStates, selections, nodeStatuses } = get();
+        const { mappingResponse, defaultTopN, branchStates, selections, autoSelections, nodeStatuses } = get();
         if (!mappingResponse) return;
 
         const updatedSelections = { ...selections };
@@ -362,11 +362,18 @@ export const useMappingStore = create<MappingState>()(
         const showAll = defaultTopN >= 50;
 
         for (let i = 0; i < mappingResponse.items.length; i++) {
-          // Only auto-select for items that haven't been completed
-          if (updatedStatuses[i] === 'completed') continue;
+          // The user has already decided on completed and skipped items.
+          if ((updatedStatuses[i] ?? 'pending') !== 'pending') continue;
 
           const item = mappingResponse.items[i];
           if (!item) continue;
+
+          // Selections that the user edited stay as they are.
+          const defaults = autoSelections[i] ?? getHighConfidenceCandidates(item);
+          if (!sameHashes(selections[i] ?? [], defaults)) {
+            updatedStatuses[i] = 'completed';
+            continue;
+          }
 
           // Compute non-mandatory threshold for this item's branches
           const threshold = computeScoreCutoff(item.branch_groups, defaultTopN, branchStates);
