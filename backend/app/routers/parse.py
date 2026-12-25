@@ -10,6 +10,15 @@ router = APIRouter(prefix="/api/parse", tags=["parse"])
 _CHUNK_SIZE = 8 * 1024  # 8 KB
 
 
+def _no_items_message(filename: str) -> str:
+    if filename.lower().endswith(".xlsx"):
+        return (
+            "The open sheet of this workbook has no items. "
+            "Open the sheet with your list, save the workbook, and upload it again."
+        )
+    return "This file has no items."
+
+
 @router.post("/file", response_model=ParseResult)
 @limiter.limit("10/minute")
 async def upload_file(
@@ -36,6 +45,8 @@ async def upload_file(
 
         content = b"".join(chunks)
         result = parse_file(content, file.filename, column)
+        if not result.items:
+            raise ValueError(_no_items_message(file.filename))
         return result
     except HTTPException:
         raise
