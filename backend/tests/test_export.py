@@ -1068,6 +1068,15 @@ def test_full_ontology_keeps_every_input_row():
     assert [r.item_index for r in others] == [4, 5]
 
 
+def test_full_ontology_does_not_count_its_own_rows_as_items():
+    result = _full_ontology([_make_row(source_text="DUI")])
+    assert len(result.rows) == 3
+
+    assert json.loads(generate_json(result))["total_items"] == 1
+    assert "**Total items:** 1\n" in generate_markdown(result).decode("utf-8")
+    assert "Items: 1 |" in generate_html(result).decode("utf-8")
+
+
 def test_full_ontology_interactive_view_shows_only_input_rows():
     """An ontology row must not take over an input item's place in the view."""
     from app.services.export_interactive_html import generate_interactive_html
