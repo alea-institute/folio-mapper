@@ -185,6 +185,20 @@ def test_rdf_turtle_has_valid_syntax():
     assert 'dcterms:subject "DUI Defense"' in text
 
 
+def test_rdf_turtle_includes_the_chosen_languages():
+    concept = _make_concept(
+        translations={"es-mx": "Penal", "es-es": 'Derecho "Penal"', "fr-fr": "Droit pénal"}
+    )
+    request = _make_request(
+        rows=[_make_row(selected_concepts=[concept])],
+        options=_make_options(format="rdf_turtle", languages=["es", "de"]),
+    )
+    text = generate_rdf_turtle(request).decode("utf-8")
+    assert 'skos:altLabel "Derecho \\"Penal\\""@es-es ;' in text
+    assert "Droit" not in text  # not chosen
+    assert "Penal\"@es-mx" not in text  # one label per language
+
+
 def test_rdf_turtle_escapes_quotes():
     concept = _make_concept(label='Law of "Torts"', definition=None)
     row = _make_row(selected_concepts=[concept])
@@ -1143,17 +1157,3 @@ def test_see_also_prose_is_not_exported_as_a_reference():
     folio = _make_mock_folio({"RCriminalLaw": owl_class})
     with patch("app.services.export_scope.get_branch_for_class", return_value="Area of Law"):
         assert enrich_concept(folio, "RCriminalLaw").see_also == ["RCivilLaw"]
-
-
-def test_rdf_turtle_includes_the_chosen_languages():
-    concept = _make_concept(
-        translations={"es-mx": "Penal", "es-es": 'Derecho "Penal"', "fr-fr": "Droit pénal"}
-    )
-    request = _make_request(
-        rows=[_make_row(selected_concepts=[concept])],
-        options=_make_options(format="rdf_turtle", languages=["es", "de"]),
-    )
-    text = generate_rdf_turtle(request).decode("utf-8")
-    assert 'skos:altLabel "Derecho \\"Penal\\""@es-es ;' in text
-    assert "Droit" not in text  # not chosen
-    assert "Penal\"@es-mx" not in text  # one label per language
