@@ -78,6 +78,34 @@ async def test_finished_mappings_still_export(client, file_format):
 
 
 @pytest.mark.anyio
+async def test_html_export_does_not_retry_the_download_for_each_concept(client, monkeypatch):
+    attempts = []
+
+    def offline(*_args, **_kwargs):
+        attempts.append(1)
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr("folio.FOLIO.__init__", offline)
+
+    async def attempts_for(count: int) -> int:
+        attempts.clear()
+        concept = EXPORT["rows"][0]["selected_concepts"][0]
+        concepts = [{**concept, "iri_hash": f"R{n}"} for n in range(count)]
+        body = {
+            **_export(format="html"),
+            "rows": [{**EXPORT["rows"][0], "selected_concepts": concepts}],
+            "input_hierarchy": [
+                {"label": "DUI Defense", "depth": 0, "item_index": 0, "children": []}
+            ],
+        }
+        response = await client.post("/api/export/generate", json=body)
+        assert response.status_code == 200
+        return len(attempts)
+
+    assert await attempts_for(20) == await attempts_for(1)
+
+
+@pytest.mark.anyio
 async def test_preview_and_tree_still_work(client):
     preview = await client.post("/api/export/preview", json=EXPORT)
     assert preview.json()[0]["label"] == "Criminal Law"

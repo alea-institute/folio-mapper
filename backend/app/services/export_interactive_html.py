@@ -8,7 +8,7 @@ import json
 from app.models.export_models import ExportRequest, InputHierarchyNode
 from app.services.branch_config import get_branch_color
 from app.services.export_scope import ONTOLOGY_ROW_STATUS
-from app.services.folio_service import build_entity_graph
+from app.services.folio_service import OntologyUnavailableError, build_entity_graph
 
 
 def _html_escape(s: str) -> str:
@@ -73,6 +73,8 @@ def _build_graph_data(concept_hashes: list[str]) -> dict[str, dict]:
                         for e in result.edges
                     ],
                 }
+        except OntologyUnavailableError:
+            break  # Each further concept would wait for another failed download.
         except Exception:
             pass
     return graphs
