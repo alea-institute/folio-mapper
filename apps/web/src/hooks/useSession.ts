@@ -13,7 +13,12 @@ import {
 } from '../store/tab-identity';
 import { deleteFromRegistry, readRegistry, upsertRegistry } from '../store/session-registry';
 import type { SessionRecord } from '../store/session-registry';
-import { discardUnsavedChanges, flushSessionStorage } from '../store/session-storage';
+import {
+  discardUnsavedChanges,
+  flushSessionStorage,
+  isUnreadable,
+  useSaveStatus,
+} from '../store/session-storage';
 import { claimSession } from '../store/session-claim';
 
 const PLACEHOLDER_KEYS = [mappingKeyFor(PLACEHOLDER_TAB_ID), inputKeyFor(PLACEHOLDER_TAB_ID)];
@@ -113,6 +118,10 @@ function copySessionData(srcTabId: string, destTabId: string): boolean {
  */
 function adoptSession(srcTabId: string): void {
   if (srcTabId === activeTabId()) return;
+  if (isDamaged(srcTabId)) {
+    openReadableParts(srcTabId);
+    return;
+  }
   // Save this tab's own session first; the source may also have just changed.
   flushSessionStorage();
 
@@ -135,6 +144,48 @@ function adoptSession(srcTabId: string): void {
     useMappingStore.persist.rehydrate(),
     useInputStore.persist.rehydrate(),
   ]);
+}
+
+/** True when this version of the app cannot read all of a saved session. */
+function isDamaged(tabId: string): boolean {
+  return isUnreadable(mappingKeyFor(tabId)) || isUnreadable(inputKeyFor(tabId));
+}
+
+/**
+ * Open what can be read of a damaged session under a new identity.
+ *
+ * The session itself stays as it is, for a version of the app that can read it.
+ * The new one is not a copy of it, so it never counts as its replacement.
+ * With nothing to read, the current work stays open.
+ */
+function openReadableParts(srcTabId: string): void {
+  useSaveStatus.setState({ unreadable: true });
+  const read = (key: string) => (isUnreadable(key) ? null : localStorage.getItem(key));
+  const mapping = read(mappingKeyFor(srcTabId));
+  const input = read(inputKeyFor(srcTabId));
+  const own = activeTabId();
+  if (mapping === null && input === null && own && own !== srcTabId) return;
+
+  flushSessionStorage();
+  const newTabId = createTabId();
+  setActiveSession(newTabId);
+  useMappingStore.getState().resetMapping();
+  useInputStore.getState().reset();
+  try {
+    if (mapping !== null) localStorage.setItem(mappingKeyFor(newTabId), mapping);
+    if (input !== null) localStorage.setItem(inputKeyFor(newTabId), input);
+  } catch (e) {
+    console.warn('[session] no room to open the readable part of a session', e);
+  }
+  void Promise.all([
+    useMappingStore.persist.rehydrate(),
+    useInputStore.persist.rehydrate(),
+  ]);
+
+  // Show the screen that belongs to the part that was read.
+  const { parseResult, setScreen } = useInputStore.getState();
+  if (useMappingStore.getState().mappingResponse) setScreen('mapping');
+  else setScreen(parseResult ? 'confirming' : 'input');
 }
 
 /**
@@ -263,6 +314,10 @@ export function useSession() {
     // hydrated from its own keys. Either way the identity is known.
     if (tabIdentity.isNewTab || tabIdentity.hasIdentity) {
       const { tabId } = tabIdentity;
+      if (isDamaged(tabId)) {
+        openReadableParts(tabId);
+        return;
+      }
       reopenDroppedSession(tabId);
       void claimSession(tabId).then((claimed) => {
         // The user may have resumed another session in the meantime.

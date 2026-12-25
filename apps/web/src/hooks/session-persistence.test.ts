@@ -396,3 +396,69 @@ describe('resuming', () => {
     expect(tab.mapping.getState().mappingResponse).toBeNull();
   });
 });
+
+describe('a saved session that cannot be read', () => {
+  const keyOf = (tab: Tab, part: string) =>
+    `folio-mapper-session-${tab.session.getItem('folio-tab-id')}-${part}`;
+
+  async function savedTab() {
+    const tab = await openTab();
+    tab.input.getState().setTextInput('my list');
+    tab.input.getState().setScreen('mapping');
+    tab.mapping.getState().startMapping(response(2), 2);
+    saveInterval();
+    return tab;
+  }
+
+  const damages: [string, string][] = [
+    ['cut-off text', '{"state":{"mappingRes'],
+    ['a compressed format it does not know', 'zip2:9:abc'],
+    ['no state', '{}'],
+  ];
+
+  describe.each(damages)('%s', (_name, damaged) => {
+    it.each(['reload', 'new tab'])('stays as it is after a %s', async (how) => {
+      const before = await savedTab();
+      const [mappingKey, inputKey] = [keyOf(before, 'mapping'), keyOf(before, 'input')];
+      const input = local.getItem(inputKey);
+      local.setItem(mappingKey, damaged);
+
+      const tab = await openTab(how === 'reload' ? before.session : undefined);
+      expect(tab.input.getState()).toMatchObject({ textInput: 'my list', screen: 'input' });
+      tab.input.getState().setTextInput('new work');
+      // The app does this at every start, and it makes the store save.
+      tab.mapping.getState().setFolioStatus({ loaded: true, concept_count: 1, loading: false, error: null });
+      saveInterval();
+
+      expect(local.getItem(mappingKey)).toBe(damaged);
+      expect(local.getItem(inputKey)).toBe(input);
+      const next = await openTab(tab.session);
+      expect(next.input.getState().textInput).toBe('new work');
+    });
+  });
+
+  it('keeps the results when only the input is damaged', async () => {
+    const before = await savedTab();
+    const inputKey = keyOf(before, 'input');
+    local.setItem(inputKey, 'damaged');
+    const tab = await openTab(before.session);
+    expect(tab.mapping.getState().mappingResponse?.items).toHaveLength(2);
+    expect(tab.input.getState().screen).toBe('mapping');
+    saveInterval();
+    expect(local.getItem(inputKey)).toBe('damaged');
+  });
+
+  it('leaves the current work open when the picker cannot read any of another session', async () => {
+    const other = await savedTab();
+    const otherId = other.session.getItem('folio-tab-id')!;
+    const tab = await openTab();
+    act(() => tab.hook.current.handleStartFresh());
+    tab.input.getState().setTextInput('current work');
+    local.setItem(keyOf(other, 'mapping'), 'damaged');
+    local.setItem(keyOf(other, 'input'), 'damaged');
+    act(() => tab.hook.current.handlePickerResume(otherId));
+    expect(tab.input.getState().textInput).toBe('current work');
+    const { useSaveStatus } = await import('../store/session-storage');
+    expect(useSaveStatus.getState().unreadable).toBe(true);
+  });
+});

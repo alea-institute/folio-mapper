@@ -6,8 +6,14 @@ import { dropSupersededSessions } from './session-registry';
 
 const SAVE_INTERVAL_MS = 5000;
 
-/** True while the browser refuses to store the current session. */
-export const useSaveStatus = create<{ failed: boolean }>()(() => ({ failed: false }));
+/**
+ * `failed` is true while the browser refuses to store the current session.
+ * `unreadable` is true once a saved session could not be read, until dismissed.
+ */
+export const useSaveStatus = create<{ failed: boolean; unreadable: boolean }>()(() => ({
+  failed: false,
+  unreadable: false,
+}));
 
 // ─── Compact format ─────────────────────────────────────────────────────────
 // Every item carries about 100 candidates, and items share most of them. Saving
@@ -147,11 +153,24 @@ function serialize(value: StorageValue<unknown>): string {
 
 function deserialize<S>(raw: string): StorageValue<S> {
   const value = JSON.parse(decompress(raw));
+  if (typeof value?.state !== 'object' || value.state === null) throw new Error('no saved state');
   // Sessions saved before the compact format have no `concepts` list.
   if (Array.isArray(value?.state?.mappingResponse?.concepts)) {
     value.state.mappingResponse = unpackResponse(value.state.mappingResponse);
   }
   return value;
+}
+
+/** True when `name` holds data that this version of the app cannot read. */
+export function isUnreadable(name: string): boolean {
+  const raw = localStorage.getItem(name);
+  if (raw === null) return false;
+  try {
+    deserialize(raw);
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 // ─── Storage ────────────────────────────────────────────────────────────────
@@ -206,6 +225,7 @@ export function createSessionStorage<S extends object>(opts?: {
 }): PersistStorage<S> {
   const pending = new Map<string, StorageValue<S>>();
   const saved = new Map<string, S>();
+  const unreadable = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   const write = (name: string, value: StorageValue<S>) => {
@@ -241,12 +261,22 @@ export function createSessionStorage<S extends object>(opts?: {
     getItem(name) {
       const raw = localStorage.getItem(name);
       if (raw === null) return null;
-      const value = deserialize<S>(raw);
+      let value: StorageValue<S>;
+      try {
+        value = deserialize<S>(raw);
+      } catch (e) {
+        // A newer version of the app may still read it, so nothing may replace it.
+        console.warn('[session-storage] could not read', name, e);
+        unreadable.add(name);
+        return null;
+      }
+      unreadable.delete(name);
       saved.set(name, value.state);
       return value;
     },
 
     setItem(name, value) {
+      if (unreadable.has(name)) return;
       const latest = pending.get(name)?.state ?? saved.get(name);
       if (latest && sameFields(latest, value.state)) return;
       pending.set(name, value);
@@ -256,6 +286,7 @@ export function createSessionStorage<S extends object>(opts?: {
     removeItem(name) {
       pending.delete(name);
       saved.delete(name);
+      unreadable.delete(name);
       reportSave(name, true);
       localStorage.removeItem(name);
     },
