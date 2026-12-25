@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useMappingStore } from './mapping-store';
-import type { MappingResponse } from '@folio-mapper/core';
+import type { ItemMappingResult, MappingResponse, SuggestionEntry } from '@folio-mapper/core';
 
 const mockResponse: MappingResponse = {
   items: [
@@ -261,5 +261,94 @@ describe('mapping-store', () => {
     expect(state.topN).toBe(5);
     // defaultTopN is a user preference — preserved across resets
     expect(state.defaultTopN).toBe(15);
+  });
+
+  describe('background results for items under review', () => {
+    const candidate = (hash: string, score: number, branch = 'Area of Law') => ({
+      label: hash, iri: `https://folio.openlegalstandard.org/${hash}`, iri_hash: hash, definition: null,
+      synonyms: [], branch, branch_color: '#1A5276', hierarchy_path: [], score,
+    });
+    const item = (index: number, candidates: ReturnType<typeof candidate>[]): ItemMappingResult => {
+      const branches = [...new Set(candidates.map((c) => c.branch))];
+      return {
+        item_index: index,
+        item_text: `Item ${index}`,
+        branch_groups: branches.map((branch) => ({
+          branch, branch_color: '#1A5276', candidates: candidates.filter((c) => c.branch === branch),
+        })),
+        total_candidates: candidates.length,
+      };
+    };
+    const hashesOf = (index: number) =>
+      useMappingStore.getState().mappingResponse!.items[index].branch_groups.flatMap((g) => g.candidates.map((c) => c.iri_hash));
+
+    beforeEach(() => {
+      const store = useMappingStore.getState();
+      store.startMapping({ items: [item(0, [candidate('Auto', 90), candidate('Low', 40)])], total_items: 1, branches_available: [] }, 3);
+      store.appendMappingItems([item(1, [candidate('Auto', 90)]), item(2, [candidate('Auto', 90)])]);
+    });
+
+    it('keeps the status and selections of a finished item', () => {
+      const store = useMappingStore.getState();
+      store.toggleCandidate(0, 'Auto');
+      store.toggleCandidate(0, 'Low');
+      store.nextItem();
+
+      store.appendMappingItems([item(0, [candidate('Judged', 95)])]);
+
+      const state = useMappingStore.getState();
+      expect(state.nodeStatuses[0]).toBe('completed');
+      expect(state.selections[0]).toEqual(['Low']);
+      // The chosen candidate stays listed, so an export still contains it.
+      expect(hashesOf(0)).toEqual(['Judged', 'Low']);
+    });
+
+    it('keeps a skipped item skipped', () => {
+      const store = useMappingStore.getState();
+      store.skipItem();
+      store.appendMappingItems([item(0, [candidate('Judged', 95)])]);
+      expect(useMappingStore.getState().nodeStatuses[0]).toBe('skipped');
+    });
+
+    it('keeps edited selections of an item that is still pending', () => {
+      const store = useMappingStore.getState();
+      store.toggleCandidate(0, 'Auto');
+      store.appendMappingItems([item(0, [candidate('Judged', 95)])]);
+      const state = useMappingStore.getState();
+      expect(state.nodeStatuses[0]).toBe('pending');
+      expect(state.selections[0]).toEqual([]);
+    });
+
+    it('applies new results to an untouched item', () => {
+      useMappingStore.getState().appendMappingItems([item(0, [candidate('Judged', 95)])]);
+      expect(useMappingStore.getState().selections[0]).toEqual(['Judged']);
+      expect(hashesOf(0)).toEqual(['Judged']);
+    });
+
+    it('keeps the results of the search on screen', () => {
+      const store = useMappingStore.getState();
+      store.mergeSearchResults(0, { items: [item(0, [candidate('Found', 30, 'Service')])], total_items: 1, branches_available: [] });
+      store.appendMappingItems([item(0, [candidate('Judged', 95)])]);
+      expect(hashesOf(0)).toEqual(['Judged', 'Found']);
+    });
+
+    it('counts each item once', () => {
+      expect(useMappingStore.getState().loadedItemCount).toBe(3);
+      useMappingStore.getState().appendMappingItems([item(0, []), item(1, [])]);
+      expect(useMappingStore.getState().loadedItemCount).toBe(3);
+    });
+
+    it('starts a new run without the previous run\'s queues and metadata', () => {
+      const store = useMappingStore.getState();
+      store.addReview({ id: 'r', item_index: 0, item_text: 'Item 0', flagged_at: '' });
+      store.addSuggestion({ id: 's', item_index: 0 } as SuggestionEntry);
+      useMappingStore.setState({ pipelineMetadata: [], searchFilterHashes: ['Auto'] });
+
+      store.startMapping(mockResponse);
+
+      expect(useMappingStore.getState()).toMatchObject({
+        reviewQueue: [], suggestionQueue: [], pipelineMetadata: null, searchFilterHashes: null,
+      });
+    });
   });
 });

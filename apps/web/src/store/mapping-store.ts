@@ -118,22 +118,41 @@ interface MappingState {
 // High-confidence cutoff for initial auto-selection (distinct from visibility threshold)
 const AUTO_SELECT_SCORE = 80;
 
-function getHighConfidenceCandidates(
-  response: MappingResponse,
-  itemIndex: number,
-): string[] {
-  const item = response.items[itemIndex];
+function getHighConfidenceCandidates(item: ItemMappingResult | undefined): string[] {
   if (!item) return [];
+  return item.branch_groups.flatMap((group) =>
+    group.candidates.filter((c) => c.score >= AUTO_SELECT_SCORE).map((c) => c.iri_hash),
+  );
+}
 
-  const iriHashes: string[] = [];
-  for (const group of item.branch_groups) {
-    for (const candidate of group.candidates) {
-      if (candidate.score >= AUTO_SELECT_SCORE) {
-        iriHashes.push(candidate.iri_hash);
-      }
-    }
+function sameHashes(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((hash) => b.includes(hash));
+}
+
+/** Copy the listed candidates from an item's earlier results into its new ones. */
+function carryOverCandidates(
+  previous: ItemMappingResult,
+  next: ItemMappingResult,
+  hashes: string[],
+): ItemMappingResult {
+  const present = new Set(next.branch_groups.flatMap((g) => g.candidates.map((c) => c.iri_hash)));
+  const wanted = new Set(hashes.filter((hash) => !present.has(hash)));
+  if (wanted.size === 0) return next;
+
+  const groups = [...next.branch_groups];
+  for (const group of previous.branch_groups) {
+    const kept = group.candidates.filter((c) => wanted.has(c.iri_hash));
+    if (kept.length === 0) continue;
+    const at = groups.findIndex((g) => g.branch === group.branch);
+    if (at >= 0) groups[at] = { ...groups[at], candidates: [...groups[at].candidates, ...kept] };
+    else groups.push({ ...group, candidates: kept });
   }
-  return iriHashes;
+  groups.sort((a, b) => a.branch.localeCompare(b.branch));
+  return {
+    ...next,
+    branch_groups: groups,
+    total_candidates: groups.reduce((sum, g) => sum + g.candidates.length, 0),
+  };
 }
 
 function matchesFilter(
@@ -591,10 +610,7 @@ export const useMappingStore = create<MappingState>()(
         // Also include branches that have candidates but may not be in branches_available
         for (const item of response.items) {
           nodeStatuses[item.item_index] = 'pending';
-          selections[item.item_index] = getHighConfidenceCandidates(
-            response,
-            item.item_index,
-          );
+          selections[item.item_index] = getHighConfidenceCandidates(item);
           for (const group of item.branch_groups) {
             if (!(group.branch in branchStates)) {
               branchStates[group.branch] = inputBranchStates[group.branch] === 'mandatory' ? 'mandatory' : 'normal';
@@ -616,6 +632,12 @@ export const useMappingStore = create<MappingState>()(
           selectedCandidateIri: null,
           notes: {},
           statusFilter: 'all' as StatusFilter,
+          // Queues and metadata point at items by position, so they belong to one run.
+          suggestionQueue: [],
+          reviewQueue: [],
+          pipelineMetadata: null,
+          searchFilterHashes: null,
+          isPipelineEnhancing: false,
           loadedItemCount: response.items.length,
           isBatchLoading: fullItemCount != null && fullItemCount > response.items.length,
           batchLoadingError: null,
@@ -625,7 +647,7 @@ export const useMappingStore = create<MappingState>()(
       },
 
       appendMappingItems: (newItems, pipelineMetadata?) => {
-        const { mappingResponse, selections, nodeStatuses, branchStates, inputBranchStates, pipelineMetadata: existingMeta } = get();
+        const { mappingResponse, selections, nodeStatuses, branchStates, inputBranchStates, pipelineMetadata: existingMeta, currentItemIndex, searchFilterHashes } = get();
         if (!mappingResponse) return;
 
         const items = [...mappingResponse.items];
@@ -633,23 +655,33 @@ export const useMappingStore = create<MappingState>()(
         const updatedStatuses = { ...nodeStatuses };
         const updatedBranchStates = { ...branchStates };
 
+        let firstTimeCount = 0;
         for (const item of newItems) {
-          items[item.item_index] = item;
-          updatedStatuses[item.item_index] = 'pending';
-          // Auto-select high-confidence candidates
-          const iriHashes: string[] = [];
+          const index = item.item_index;
+          const previous: ItemMappingResult | undefined = items[index];
+          const selected = selections[index] ?? [];
+          // LLM results replace items that may already be under review. Once the
+          // user has changed or finished an item, their decision stands.
+          const isReviewed = previous !== undefined && (
+            (nodeStatuses[index] ?? 'pending') !== 'pending' ||
+            !sameHashes(selected, getHighConfidenceCandidates(previous))
+          );
+          const searchResults = index === currentItemIndex ? searchFilterHashes ?? [] : [];
+
+          if (!previous) firstTimeCount++;
+          items[index] = previous
+            ? carryOverCandidates(previous, item, [...(isReviewed ? selected : []), ...searchResults])
+            : item;
+          if (!isReviewed) {
+            updatedStatuses[index] = 'pending';
+            updatedSelections[index] = getHighConfidenceCandidates(item);
+          }
+          // Register new branches
           for (const group of item.branch_groups) {
-            for (const candidate of group.candidates) {
-              if (candidate.score >= AUTO_SELECT_SCORE) {
-                iriHashes.push(candidate.iri_hash);
-              }
-            }
-            // Register new branches
             if (!(group.branch in updatedBranchStates)) {
               updatedBranchStates[group.branch] = inputBranchStates[group.branch] === 'mandatory' ? 'mandatory' : 'normal';
             }
           }
-          updatedSelections[item.item_index] = iriHashes;
         }
 
         // Merge pipeline metadata if provided
@@ -663,7 +695,7 @@ export const useMappingStore = create<MappingState>()(
           selections: updatedSelections,
           nodeStatuses: updatedStatuses,
           branchStates: updatedBranchStates,
-          loadedItemCount: get().loadedItemCount + newItems.length,
+          loadedItemCount: get().loadedItemCount + firstTimeCount,
           pipelineMetadata: mergedMeta,
         });
       },
