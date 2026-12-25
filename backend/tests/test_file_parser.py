@@ -1,9 +1,12 @@
 import csv
+import subprocess
+import sys
 from codecs import BOM_UTF16_BE, BOM_UTF16_LE
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import Mock
 from xml.etree.ElementTree import ParseError
+from zipfile import ZipFile
 
 import pytest
 from openpyxl import Workbook
@@ -508,3 +511,49 @@ def test_scan_of_blank_formatted_cells_is_bounded(monkeypatch):
 
     with pytest.raises(ValueError, match="too many blank formatted cells"):
         parse_file(_xlsx([["Contracts"]], "XFD1"), "areas.xlsx")
+
+
+def _xlsx_with_last_row(row_number: int) -> bytes:
+    """Build a workbook with one label and one blank row at a given number."""
+    with ZipFile(BytesIO(_xlsx([["Contracts"]]))) as source, BytesIO() as content:
+        with ZipFile(content, "w") as target:
+            for name in source.namelist():
+                part = source.read(name)
+                if name == "xl/worksheets/sheet1.xml":
+                    part = part.replace(b"</sheetData>", b'<row r="%d"/></sheetData>' % row_number)
+                target.writestr(name, part)
+        return content.getvalue()
+
+
+def test_blank_row_at_the_last_excel_row_is_accepted():
+    result = parse_file(_xlsx_with_last_row(1_048_576), "areas.xlsx")
+
+    assert _texts(result) == ["Contracts"]
+
+
+def test_blank_rows_past_the_last_excel_row_are_rejected_in_time(tmp_path):
+    workbook = tmp_path / "areas.xlsx"
+    workbook.write_bytes(_xlsx_with_last_row(1_000_000_000))
+    script = (
+        "import sys; from pathlib import Path; from app.services.file_parser import parse_file\n"
+        "try: parse_file(Path(sys.argv[1]).read_bytes(), 'areas.xlsx')\n"
+        "except ValueError as exc: print(exc)"
+    )
+
+    # A separate process, so that the time limit can stop a parser that keeps counting.
+    finished = subprocess.run(
+        [sys.executable, "-c", script, str(workbook)],
+        cwd=Path(__file__).parents[1],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+
+    assert finished.stdout.strip() == (
+        "File has too many rows (1,048,577). Maximum is 50,000."
+    ), finished.stderr
+
+
+def test_blank_csv_lines_past_the_last_excel_row_are_rejected():
+    with pytest.raises(ValueError, match=r"too many rows \(1,048,577\)"):
+        parse_file(b"Contracts" + b"\n" * 1_048_578, "areas.csv")

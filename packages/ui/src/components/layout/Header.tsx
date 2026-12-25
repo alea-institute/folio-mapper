@@ -20,12 +20,12 @@ interface HeaderProps {
 
 export function Header({ onOpenSettings, onSaveSession, onNewTab, onOpenSessionPicker, onRestart, onOpenFolioModal, llmStatus, llmProviderLabel, embeddingStatus, embeddingDetail, folioUpdateStatus, folioUpdateDetail }: HeaderProps) {
   return (
-    <header className="flex items-center justify-between border-b border-gray-200 bg-white px-6 py-4">
+    <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-gray-200 bg-white px-4 py-2 md:px-6 md:py-4">
       <h1 className="text-xl font-semibold">
         <span className="text-gray-900">FOLIO</span>{' '}
         <span className="text-blue-600">Mapper</span>
       </h1>
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         {onRestart && (
           <button
             onClick={onRestart}

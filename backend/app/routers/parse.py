@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 
 from app.models.parse_models import ParseResult, TextRequest
@@ -44,7 +46,8 @@ async def upload_file(
             chunks.append(chunk)
 
         content = b"".join(chunks)
-        result = parse_file(content, file.filename, column)
+        # Parsing a large file takes seconds, so it must not hold up other requests.
+        result = await asyncio.to_thread(parse_file, content, file.filename, column)
         if not result.items:
             raise ValueError(_no_items_message(file.filename))
         return result
@@ -60,6 +63,6 @@ async def parse_text_input(request: Request, body: TextRequest) -> ParseResult:
     if not body.text.strip():
         raise HTTPException(status_code=400, detail="Text input is empty")
     try:
-        return parse_text(body.text, body.column)
+        return await asyncio.to_thread(parse_text, body.text, body.column)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

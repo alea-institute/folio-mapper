@@ -169,6 +169,24 @@ describe('ConfirmationScreen', () => {
       expect(screen.getByText(/load the list again/)).toBeInTheDocument();
     });
 
+    it('locks every action while another column is read', () => {
+      render(
+        <ConfirmationScreen
+          result={{ ...table, headers: ['ID', 'Name'] }}
+          {...actions}
+          onIncludeHeaderRow={noop}
+          onChooseColumn={noop}
+          existingReview="same-items"
+          onResumeReview={noop}
+          isLoading
+        />,
+      );
+      expect(screen.getByLabelText('Items come from')).toBeDisabled();
+      const buttons = screen.getAllByRole('button');
+      expect(buttons).toHaveLength(4);
+      buttons.forEach((button) => expect(button).toBeDisabled());
+    });
+
     it('stays away from a one-column list', () => {
       render(<ConfirmationScreen result={flatResult} {...actions} onChooseColumn={noop} />);
       expect(screen.queryByLabelText('Items come from')).toBeNull();

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useDialog } from '../../hooks/useDialog';
 
 interface SubmissionModalProps {
   issueTitle: string;
@@ -21,6 +22,7 @@ export function SubmissionModal({
   isSubmitting,
   onClose,
 }: SubmissionModalProps) {
+  const dialog = useDialog(onClose);
   const [tab, setTab] = useState<'preview' | 'submit'>('preview');
   const [pat, setPat] = useState('');
 
@@ -32,10 +34,9 @@ export function SubmissionModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 focus:outline-none"
       onClick={onClose}
-      role="dialog"
-      aria-modal="true"
+      {...dialog}
       aria-label="Submit suggestions to ALEA"
     >
       <div

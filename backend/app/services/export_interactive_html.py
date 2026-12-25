@@ -7,6 +7,7 @@ import json
 
 from app.models.export_models import ExportRequest, InputHierarchyNode
 from app.services.branch_config import get_branch_color
+from app.services.export_scope import ONTOLOGY_ROW_STATUS
 from app.services.folio_service import build_entity_graph
 
 
@@ -79,6 +80,10 @@ def _build_graph_data(concept_hashes: list[str]) -> dict[str, dict]:
 
 def generate_interactive_html(request: ExportRequest) -> str:
     """Generate a self-contained HTML section with 3-panel interactive mapping view."""
+    # This view shows the input side only. Graphs for the whole ontology would be huge.
+    request = request.model_copy(
+        update={"rows": [r for r in request.rows if r.status != ONTOLOGY_ROW_STATUS]}
+    )
     input_nodes = request.input_hierarchy or []
     input_data = _build_input_tree_json(input_nodes)
     mapping_data = _build_mapping_data(request)

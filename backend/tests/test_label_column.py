@@ -105,3 +105,10 @@ def test_numbered_rows_without_a_header_keep_their_first_row():
     result = parse_file(b"1,Contract Law\n2,Tort Law\n3,Property Law\n", "list.csv")
     assert result.headers is None
     assert _texts(result) == LABELS
+
+
+@pytest.mark.parametrize("header", ["Practice,2023,2024", "Practice,Q1,Q2"])
+def test_years_above_figures_stay_column_names(header):
+    result = parse_file(f"{header}\nContracts,5,6\nTorts,3,4\nTax,1,2\n".encode(), "list.csv")
+    assert result.headers == header.split(",")
+    assert _texts(result) == ["Contracts", "Torts", "Tax"]

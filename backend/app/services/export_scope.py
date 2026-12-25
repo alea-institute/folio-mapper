@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 
 from folio import FOLIO
 
@@ -10,6 +11,9 @@ from app.models.export_models import ExportConcept, ExportRequest, ExportRow, Hi
 from app.services.folio_service import get_branch_for_class, get_folio
 
 logger = logging.getLogger(__name__)
+
+# Marks full-ontology rows that no input row produced.
+ONTOLOGY_ROW_STATUS = "ontology"
 
 
 def _extract_iri_hash(iri: str) -> str:
@@ -81,7 +85,12 @@ def enrich_concept(
     # See also
     see_also: list[str] = []
     if hasattr(owl_class, "see_also") and owl_class.see_also:
-        see_also = [_extract_iri_hash(sa) for sa in owl_class.see_also]
+        # Some FOLIO classes hold prose here; keep only references to other classes.
+        see_also = [
+            _extract_iri_hash(sa)
+            for sa in owl_class.see_also
+            if re.fullmatch(r"https?://\S+", sa)
+        ]
 
     # Notes: combine editorial_note and history_note
     notes_parts: list[str] = []
@@ -279,30 +288,21 @@ def _enrich_mapped_with_related(request: ExportRequest, folio: FOLIO) -> ExportR
 
 
 def _build_full_ontology(request: ExportRequest, folio: FOLIO) -> ExportRequest:
-    """Export all FOLIO classes, with mapped items flagged."""
-    # Build lookup of mapped iri_hashes -> (source_text, score)
-    mapped_lookup: dict[str, tuple[str, float]] = {}
-    for row in request.rows:
-        for concept in row.selected_concepts:
-            if concept.iri_hash not in mapped_lookup:
-                mapped_lookup[concept.iri_hash] = (row.source_text, concept.score)
+    """Export every input row, then every FOLIO class that no row maps to."""
+    enriched_request = _enrich_mapped_only(request, folio)
+    mapped_hashes = {
+        concept.iri_hash for row in request.rows for concept in row.selected_concepts
+    }
 
-    # Iterate all classes, group by branch
+    # Iterate the other classes, group by branch
     branch_concepts: dict[str, list[ExportConcept]] = {}
     for owl_class in folio.classes:
         iri_hash = _extract_iri_hash(owl_class.iri)
-        is_mapped = iri_hash in mapped_lookup
-        source_text = mapped_lookup[iri_hash][0] if is_mapped else None
-        score = mapped_lookup[iri_hash][1] if is_mapped else 0.0
-
+        if iri_hash in mapped_hashes:
+            continue
         try:
             enriched = enrich_concept(
-                folio,
-                iri_hash,
-                score=score,
-                is_mapped=is_mapped,
-                mapping_source_text=source_text,
-                relationship="direct" if is_mapped else "ontology",
+                folio, iri_hash, is_mapped=False, relationship="ontology"
             )
         except Exception:
             logger.exception("enrich_concept failed for %s in full ontology", iri_hash)
@@ -310,28 +310,23 @@ def _build_full_ontology(request: ExportRequest, folio: FOLIO) -> ExportRequest:
         if enriched:
             branch_concepts.setdefault(enriched.branch, []).append(enriched)
 
-    # Build rows: one row per concept, grouped by branch
-    new_rows: list[ExportRow] = []
-    idx = 0
-    for branch in sorted(branch_concepts.keys()):
-        for concept in branch_concepts[branch]:
-            new_rows.append(ExportRow(
-                item_index=idx,
-                source_text=concept.mapping_source_text or "",
-                ancestry=[],
-                selected_concepts=[concept],
-                note=None,
-                status="completed" if concept.is_mapped else "ontology",
-            ))
-            idx += 1
-
-    return ExportRequest(
-        rows=new_rows,
-        options=request.options,
-        source_file=request.source_file,
-        session_created=request.session_created,
-        preview_rows=request.preview_rows,
-        input_hierarchy=request.input_hierarchy,
+    # One row per remaining concept, grouped by branch, numbered after the input rows
+    # so that views keyed by item_index never confuse the two.
+    next_index = max((row.item_index for row in request.rows), default=-1) + 1
+    ontology_rows = [
+        ExportRow(
+            item_index=index,
+            source_text="",
+            selected_concepts=[concept],
+            status=ONTOLOGY_ROW_STATUS,
+        )
+        for index, concept in enumerate(
+            (c for branch in sorted(branch_concepts) for c in branch_concepts[branch]),
+            start=next_index,
+        )
+    ]
+    return enriched_request.model_copy(
+        update={"rows": enriched_request.rows + ontology_rows}
     )
 
 

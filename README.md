@@ -520,7 +520,7 @@ uv sync --locked --extra dev --python 3.12
 .venv/bin/python -m pytest tests/ -v -ra
 ```
 
-`pnpm lint` checks TypeScript and TSX source under `apps/*/src` and `packages/*/src`. `pnpm typecheck` checks the web and desktop apps, core and UI packages, and the browser tests without emitting files.
+`pnpm lint` checks TypeScript and TSX source under `apps/*/src` and `packages/*/src`. `pnpm typecheck` checks the web and desktop apps, every package under `packages/*`, and the browser tests without emitting files.
 
 The workflow's Python setup step selects 3.12, so its sync command does not need `--python`. On Windows, use `.venv\Scripts\python.exe` in place of `.venv/bin/python`.
 

@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react';
 import type { BranchSortMode, BranchState } from '@folio-mapper/core';
 import { DEFAULT_BRANCH_ORDER } from '@folio-mapper/core';
+import { useDialog } from '../../hooks/useDialog';
 
 interface BranchOptionsModalProps {
   allBranches: Array<{ name: string; color: string }>;
@@ -72,6 +73,7 @@ export function BranchOptionsModal({
   onClose,
   allowExclude = true,
 }: BranchOptionsModalProps) {
+  const dialog = useDialog(onClose);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const sortedBranches = getSortedBranches(allBranches, branchSortMode, customBranchOrder);
@@ -122,13 +124,18 @@ export function BranchOptionsModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/30"
       onClick={handleOverlayClick}
     >
-      <div className="flex max-h-[80vh] w-96 flex-col rounded-lg bg-white shadow-lg">
+      <div
+        {...dialog}
+        aria-label="Branch options"
+        className="flex max-h-[80vh] w-96 flex-col rounded-lg bg-white shadow-lg focus:outline-none"
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
           <h3 className="text-sm font-semibold text-gray-900">Branch Options</h3>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close"
             className="text-gray-400 hover:text-gray-600"
           >
             {'\u2715'}

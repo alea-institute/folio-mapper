@@ -1,6 +1,7 @@
 import type { ParseItem } from '../input/types';
 import type { PipelineResponse } from './types';
 import { buildAuthHeaders } from '../auth';
+import { fetchWithRetry } from '../retry';
 
 const BASE_URL = '/api/pipeline';
 
@@ -18,7 +19,7 @@ export async function fetchPipelineCandidates(
   maxPerBranch = 10,
   mandatoryBranches: string[] = [],
 ): Promise<PipelineResponse> {
-  const res = await fetch(`${BASE_URL}/map`, {
+  const res = await fetchWithRetry(`${BASE_URL}/map`, {
     method: 'POST',
     headers: buildAuthHeaders(llmConfig.api_key),
     body: JSON.stringify({
