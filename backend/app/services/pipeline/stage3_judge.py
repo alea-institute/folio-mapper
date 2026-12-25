@@ -52,7 +52,16 @@ def _parse_judge_json(
     ]
 
 
-def _fallback_judging(ranked: list[RankedCandidate]) -> list[JudgedCandidate]:
+_JUDGE_UNREACHABLE = "judge unavailable — score unchanged"
+_JUDGE_UNREADABLE = "judge answer unreadable — score unchanged"
+
+
+def judge_was_unreachable(judged: list[JudgedCandidate]) -> bool:
+    """True when the provider never answered, so every score is the fallback score."""
+    return bool(judged) and all(j.reasoning == _JUDGE_UNREACHABLE for j in judged)
+
+
+def _fallback_judging(ranked: list[RankedCandidate], reasoning: str) -> list[JudgedCandidate]:
     """Fallback: pass through Stage 2 scores unchanged as 'confirmed'."""
     return [
         JudgedCandidate(
@@ -60,7 +69,7 @@ def _fallback_judging(ranked: list[RankedCandidate]) -> list[JudgedCandidate]:
             original_score=r.score,
             adjusted_score=r.score,
             verdict="confirmed",
-            reasoning="judge unavailable — score unchanged",
+            reasoning=reasoning,
         )
         for r in ranked
     ]
@@ -110,12 +119,12 @@ async def run_stage3(
         )
     except Exception as e:
         logger.error("Stage 3: Judge provider setup or completion failed: %s", e)
-        return _fallback_judging(ranked)
+        return _fallback_judging(ranked, _JUDGE_UNREACHABLE)
 
     judged = _parse_judge_json(raw_response, ranked_lookup)
     if judged is None:
         logger.warning("Stage 3: Parse failed, using fallback (scores unchanged).")
-        return _fallback_judging(ranked)
+        return _fallback_judging(ranked, _JUDGE_UNREADABLE)
 
     # Any ranked candidates not mentioned by the judge get passed through
     judged_hashes = {j.iri_hash for j in judged}

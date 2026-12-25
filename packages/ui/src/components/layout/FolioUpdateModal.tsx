@@ -1,5 +1,5 @@
-import { useEffect, useCallback } from 'react';
 import type { OWLUpdateStatus } from '@folio-mapper/core';
+import { useDialog } from '../../hooks/useDialog';
 
 interface FolioUpdateModalProps {
   status: OWLUpdateStatus;
@@ -52,14 +52,7 @@ function statusLabel(status: string, isChecking: boolean, isUpdating: boolean): 
 }
 
 export function FolioUpdateModal({ status, onCheck, onForceUpdate, onClose, isChecking, isUpdating }: FolioUpdateModalProps) {
-  const handleKeyDown = useCallback((e: KeyboardEvent) => {
-    if (e.key === 'Escape') onClose();
-  }, [onClose]);
-
-  useEffect(() => {
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [handleKeyDown]);
+  const dialog = useDialog(onClose);
 
   const busy = isChecking || isUpdating || status.update_status === 'checking' || status.update_status === 'updating';
 
@@ -69,9 +62,8 @@ export function FolioUpdateModal({ status, onCheck, onForceUpdate, onClose, isCh
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div
-        className="w-full max-w-md rounded-lg bg-white shadow-xl"
-        role="dialog"
-        aria-modal="true"
+        className="w-full max-w-md rounded-lg bg-white shadow-xl focus:outline-none"
+        {...dialog}
         aria-label="FOLIO Ontology"
       >
         {/* Header */}

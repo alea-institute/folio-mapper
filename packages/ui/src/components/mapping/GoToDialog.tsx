@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useDialog } from '../../hooks/useDialog';
 
 interface GoToDialogProps {
   totalItems: number;
@@ -8,6 +9,7 @@ interface GoToDialogProps {
 
 export function GoToDialog({ totalItems, onGoTo, onClose }: GoToDialogProps) {
   const [value, setValue] = useState('');
+  const dialog = useDialog(onClose);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -19,7 +21,7 @@ export function GoToDialog({ totalItems, onGoTo, onClose }: GoToDialogProps) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30" onClick={onClose}>
-      <div className="w-72 rounded-lg bg-white p-4 shadow-lg" role="dialog" aria-modal="true" aria-label="Go to node" onClick={(e) => e.stopPropagation()}>
+      <div className="w-72 rounded-lg bg-white p-4 shadow-lg focus:outline-none" {...dialog} aria-label="Go to node" onClick={(e) => e.stopPropagation()}>
         <h3 className="mb-3 text-sm font-medium text-gray-900">Go to node</h3>
         <form onSubmit={handleSubmit}>
           <input

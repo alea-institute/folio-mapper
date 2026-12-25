@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 
 interface InputScreenProps {
@@ -12,8 +13,24 @@ interface InputScreenProps {
 }
 
 export function InputScreen({ textInput, fileDropZone, branchOptions, exemplarPanel, syntheticDataPanel, sessionFileInput, modelChooser, error }: InputScreenProps) {
+  // The page is longer than the screen, so bring a new error into view.
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [error]);
+
   return (
     <div className="w-full max-w-2xl space-y-8">
+      {error && (
+        <div
+          ref={errorRef}
+          role="alert"
+          className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+        >
+          {error}
+        </div>
+      )}
+
       <div>
         <h2 className="mb-4 text-lg font-medium text-gray-900">Upload a file</h2>
         {fileDropZone}
@@ -54,12 +71,6 @@ export function InputScreen({ textInput, fileDropZone, branchOptions, exemplarPa
         <div>
           <h2 className="mb-4 text-lg font-medium text-gray-900">Choose your model (optional)</h2>
           {modelChooser}
-        </div>
-      )}
-
-      {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {error}
         </div>
       )}
     </div>

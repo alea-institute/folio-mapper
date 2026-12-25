@@ -11,6 +11,12 @@ export interface SessionRecord {
   skipped: number;       // Skipped node count
   sourceFile: string | null;  // Auto-derived display name (filename or null)
   customName?: string | null; // User-supplied name; overrides sourceFile in display
+  /**
+   * The session this one was resumed from, as it stood at that moment. Removed
+   * once this session holds other work. `dropped` means that the original was
+   * deleted to free space, so this session holds the only copy of its work.
+   */
+  copiedFrom?: { tabId: string; updatedAt: string; dropped?: boolean };
 }
 
 export const REGISTRY_KEY = 'folio-mapper-session-registry';
@@ -37,13 +43,90 @@ export function readRegistry(): SessionRecord[] {
 }
 
 /**
+ * True when a newer session continues this one, and this one has not changed
+ * since. Deleting it loses nothing.
+ */
+function isSuperseded(record: SessionRecord, registry: SessionRecord[]): boolean {
+  return registry.some(
+    (r) =>
+      r.copiedFrom?.tabId === record.tabId && r.copiedFrom.updatedAt === record.updatedAt,
+  );
+}
+
+/** Delete a session's data, and note that on the sessions that continue it. */
+function dropData(record: SessionRecord, registry: SessionRecord[]): void {
+  for (const { copiedFrom } of registry) {
+    if (copiedFrom?.tabId === record.tabId && copiedFrom.updatedAt === record.updatedAt) {
+      copiedFrom.dropped = true;
+    }
+  }
+  localStorage.removeItem(`folio-mapper-session-${record.tabId}-mapping`);
+  localStorage.removeItem(`folio-mapper-session-${record.tabId}-input`);
+}
+
+/** Give a dropped original its data back, from the saved data of its copy. */
+function restoreOriginal(copy: SessionRecord, tabId: string, registry: SessionRecord[]): void {
+  const keys = ['mapping', 'input'].map((part) => ({
+    from: `folio-mapper-session-${copy.tabId}-${part}`,
+    to: `folio-mapper-session-${tabId}-${part}`,
+  }));
+  try {
+    for (const { from, to } of keys) {
+      const raw = localStorage.getItem(from);
+      if (raw !== null) localStorage.setItem(to, raw);
+    }
+    registry.push({ ...copy, tabId });
+  } catch (e) {
+    keys.forEach(({ to }) => localStorage.removeItem(to));
+    console.warn('[session-registry] no room to restore the original session', e);
+  }
+}
+
+/**
+ * Record that the session stored under `key` no longer continues the one it was
+ * resumed from: its input or its results are about to be replaced. The original
+ * is then the only copy of that work, so it must not count as superseded, and it
+ * comes back if it was dropped.
+ */
+export function forgetCopySource(key: string | undefined): void {
+  const registry = readRegistry();
+  const record = registry.find((r) => r.copiedFrom && key?.includes(r.tabId));
+  if (!record?.copiedFrom) return;
+  const { tabId, dropped } = record.copiedFrom;
+  delete record.copiedFrom;
+  if (dropped) restoreOriginal(record, tabId, registry);
+  try {
+    localStorage.setItem(REGISTRY_KEY, JSON.stringify(registry));
+  } catch (e) {
+    console.warn('[session-registry] could not update the registry', e);
+  }
+}
+
+/**
+ * Delete every superseded session to free space, except the one that owns
+ * `keepKey`. Returns false when there was nothing to delete.
+ */
+export function dropSupersededSessions(keepKey: string): boolean {
+  const registry = readRegistry();
+  const superseded = registry.filter(
+    (r) => isSuperseded(r, registry) && !keepKey.includes(r.tabId),
+  );
+  if (superseded.length === 0) return false;
+  superseded.forEach((r) => dropData(r, registry));
+  const kept = registry.filter((r) => !superseded.includes(r));
+  localStorage.setItem(REGISTRY_KEY, JSON.stringify(kept));
+  return true;
+}
+
+/**
  * Upsert a session record into the registry.
  *
  * D-14: The supplied record already has updatedAt stamped by the caller (the
  *       debounced write path stamps it at write time — Pitfall 3 guard).
- * D-09: After upsert, sort descending by updatedAt and splice off everything
- *       past MAX_SESSIONS. Evicted records have their two namespaced data keys
- *       removed from localStorage.
+ * D-09: After upsert, sort descending by updatedAt and evict down to
+ *       MAX_SESSIONS: superseded copies first, then the oldest sessions.
+ *       Evicted records have their two namespaced data keys removed from
+ *       localStorage.
  *
  * CRITICAL (Pitfall 4): The supplied record's updatedAt is "now" (from the
  * debounced write), so the current tab is always rank 0 and is NEVER evicted.
@@ -58,17 +141,23 @@ export function upsertRegistry(record: SessionRecord): void {
   } else {
     registry.push(record);
   }
+  // A dropped original that is saved again is no longer dropped.
+  for (const r of registry) {
+    if (r.copiedFrom?.dropped && r.copiedFrom.tabId === record.tabId) delete r.copiedFrom;
+  }
 
   // Sort descending by updatedAt — most-recently-modified is rank 0
   registry.sort(
     (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
   );
 
-  // Enforce LRU cap: evict records past MAX_SESSIONS
-  const evicted = registry.splice(MAX_SESSIONS);
-  for (const e of evicted) {
-    localStorage.removeItem(`folio-mapper-session-${e.tabId}-mapping`);
-    localStorage.removeItem(`folio-mapper-session-${e.tabId}-input`);
+  // Enforce the cap. Every ordinary new tab resumes a copy of the last session,
+  // so without the superseded check those copies push out the user's other work.
+  while (registry.length > MAX_SESSIONS) {
+    const superseded = registry.filter((r, i) => i > 0 && isSuperseded(r, registry));
+    const e = superseded.pop() ?? registry[registry.length - 1];
+    registry.splice(registry.indexOf(e), 1);
+    dropData(e, registry);
   }
 
   // Persist the trimmed array with QuotaExceeded guard (Pitfall 3 / session-storage.ts pattern)

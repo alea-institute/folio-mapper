@@ -48,8 +48,8 @@ export function MappingToolbar({
 
   return (
     <div className="border-b border-gray-200 bg-white px-4 py-3">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {isBatchLoading && loadedItemCount != null && (
             <span className="flex items-center gap-1.5 text-xs text-blue-600">
               <span className="inline-block h-3 w-3 animate-spin rounded-full border border-blue-300 border-t-blue-600" />

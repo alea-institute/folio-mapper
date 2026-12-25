@@ -2,37 +2,150 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { SESSION_VERSION, validateSession } from '@folio-mapper/core';
 import type { SessionFile } from '@folio-mapper/core';
 import { useInputStore } from '../store/input-store';
-import { useMappingStore } from '../store/mapping-store';
+import { activeTabId, useMappingStore } from '../store/mapping-store';
 import { useLLMStore } from '../store/llm-store';
-import { tabIdentity, mappingKeyFor, inputKeyFor } from '../store/tab-identity';
-import { readRegistry } from '../store/session-registry';
+import {
+  PLACEHOLDER_TAB_ID,
+  createTabId,
+  tabIdentity,
+  mappingKeyFor,
+  inputKeyFor,
+} from '../store/tab-identity';
+import { deleteFromRegistry, readRegistry, upsertRegistry } from '../store/session-registry';
+import type { SessionRecord } from '../store/session-registry';
+import { discardUnsavedChanges, flushSessionStorage } from '../store/session-storage';
+import { claimSession } from '../store/session-claim';
+
+const PLACEHOLDER_KEYS = [mappingKeyFor(PLACEHOLDER_TAB_ID), inputKeyFor(PLACEHOLDER_TAB_ID)];
+
+/** Point this tab, and both stores, at the storage keys of `tabId`. */
+function setActiveSession(tabId: string): void {
+  sessionStorage.setItem('folio-tab-id', tabId);
+  useMappingStore.persist.setOptions({ name: mappingKeyFor(tabId) });
+  useInputStore.persist.setOptions({ name: inputKeyFor(tabId) });
+  void claimSession(tabId);
+}
+
+/** Record that `newTabId` starts as a copy of `source`, which `dropped` says is gone. */
+function registerCopy(source: SessionRecord, newTabId: string, dropped = false): void {
+  upsertRegistry({
+    ...source,
+    tabId: newTabId,
+    updatedAt: new Date().toISOString(),
+    copiedFrom: { tabId: source.tabId, updatedAt: source.updatedAt, ...(dropped && { dropped }) },
+  });
+}
+
+/**
+ * Give this tab its own copy of a session that another open tab already holds.
+ *
+ * The other tab keeps its data, so this never moves it, unlike a resume.
+ */
+function leaveSharedSession(tabId: string): void {
+  const source = readRegistry().find((r) => r.tabId === tabId);
+  const newTabId = createTabId();
+  // Changes made before this tab knew would overwrite the other tab's session.
+  // They stay in the stores, so the save below writes them to the copy.
+  discardUnsavedChanges();
+  setActiveSession(newTabId);
+  if (source) registerCopy(source, newTabId);
+  // An empty update makes both stores save under the new keys.
+  useMappingStore.setState({});
+  useInputStore.setState({});
+  flushSessionStorage();
+}
+
+/**
+ * Give a first-time tab its own identity.
+ *
+ * Without one, every such tab saves to the shared placeholder keys: two tabs
+ * overwrite each other, and the session never reaches the picker. Work that an
+ * earlier version left under those keys moves to the new identity.
+ */
+function claimIdentity(): void {
+  const tabId = createTabId();
+  const newKeys = [mappingKeyFor(tabId), inputKeyFor(tabId)];
+  const data = PLACEHOLDER_KEYS.map((key) => localStorage.getItem(key));
+  // removeItem also cancels a write to the placeholder that is still waiting.
+  useMappingStore.persist.getOptions().storage?.removeItem(PLACEHOLDER_KEYS[0]);
+  useInputStore.persist.getOptions().storage?.removeItem(PLACEHOLDER_KEYS[1]);
+  data.forEach((raw, i) => {
+    if (raw !== null) localStorage.setItem(newKeys[i], raw);
+  });
+  setActiveSession(tabId);
+  // An empty update makes both stores save under the new keys, and registers
+  // the session once it holds any work.
+  useMappingStore.setState({});
+  useInputStore.setState({});
+}
+
+/**
+ * Copy session data, or move it when the browser has no room for two copies.
+ * Returns true if it moved.
+ */
+function copySessionData(srcTabId: string, destTabId: string): boolean {
+  const pairs = [mappingKeyFor, inputKeyFor].map((keyFor) => ({
+    src: keyFor(srcTabId),
+    dest: keyFor(destTabId),
+    raw: localStorage.getItem(keyFor(srcTabId)),
+  }));
+  const write = () =>
+    pairs.forEach(({ dest, raw }) => {
+      if (raw !== null) localStorage.setItem(dest, raw);
+    });
+  try {
+    write();
+    return false;
+  } catch {
+    pairs.forEach(({ dest }) => localStorage.removeItem(dest));
+    deleteFromRegistry(srcTabId);
+    write();
+    return true;
+  }
+}
 
 /**
  * Adopt an existing session into the current tab under a freshly generated tabId.
  *
  * Shared by the boot auto-resume effect (D-07) and picker-resume (D-07b) so the
- * copy + re-key + rehydrate logic lives in exactly one place (WR-06). Always COPIES
- * under a NEW tabId — never adopts the source id — so no two tabs share an id
- * (Pitfall 5, T-03-06). Stale placeholder keys are cleared so the D-07 pre-resolve
- * namespace never lingers as an orphaned data sink (CR-02).
+ * copy + re-key + rehydrate logic lives in exactly one place (WR-06). Never adopts
+ * the source id, so no two tabs share an id (Pitfall 5, T-03-06).
  */
 function adoptSession(srcTabId: string): void {
-  const newTabId = crypto.randomUUID();
-  sessionStorage.setItem('folio-tab-id', newTabId);
+  if (srcTabId === activeTabId()) return;
+  // Save this tab's own session first; the source may also have just changed.
+  flushSessionStorage();
 
-  const destMapping = mappingKeyFor(newTabId);
-  const destInput = inputKeyFor(newTabId);
-  const mappingData = localStorage.getItem(mappingKeyFor(srcTabId));
-  const inputData = localStorage.getItem(inputKeyFor(srcTabId));
-  if (mappingData) localStorage.setItem(destMapping, mappingData);
-  if (inputData) localStorage.setItem(destInput, inputData);
+  const source = readRegistry().find((r) => r.tabId === srcTabId);
+  const newTabId = createTabId();
+  const moved = copySessionData(srcTabId, newTabId);
 
   // Clear any pre-resolve placeholder sink left from the D-07 fallback path.
-  localStorage.removeItem(mappingKeyFor('placeholder'));
-  localStorage.removeItem(inputKeyFor('placeholder'));
+  PLACEHOLDER_KEYS.forEach((key) => localStorage.removeItem(key));
 
-  useMappingStore.persist.setOptions({ name: destMapping });
-  useInputStore.persist.setOptions({ name: destInput });
+  setActiveSession(newTabId);
+  // Rehydration keeps the current values when a key holds no data, so clear them.
+  if (localStorage.getItem(mappingKeyFor(newTabId)) === null) {
+    useMappingStore.getState().resetMapping();
+  }
+  if (localStorage.getItem(inputKeyFor(newTabId)) === null) useInputStore.getState().reset();
+  // After the resets above, which would otherwise mark the copy as other work.
+  if (source) registerCopy(source, newTabId, moved);
+  void Promise.all([
+    useMappingStore.persist.rehydrate(),
+    useInputStore.persist.rehydrate(),
+  ]);
+}
+
+/**
+ * Fill a reloaded tab whose session was dropped to free space while the tab was
+ * open. The copy that replaced it holds the same work.
+ */
+function reopenDroppedSession(tabId: string): void {
+  if (localStorage.getItem(mappingKeyFor(tabId)) !== null) return;
+  const copy = readRegistry().find((r) => r.copiedFrom?.dropped && r.copiedFrom.tabId === tabId);
+  if (!copy) return;
+  registerCopy(copy, tabId, copySessionData(copy.tabId, tabId));
   void Promise.all([
     useMappingStore.persist.rehydrate(),
     useInputStore.persist.rehydrate(),
@@ -48,22 +161,32 @@ function adoptSession(srcTabId: string): void {
  *
  * Returns the validated `SessionFile` on success, or `null` if `validateSession`
  * rejects. Caller is responsible for surfacing an error to the user on null.
+ *
+ * `onAccepted` runs after validation and before the stores change. Callers stop
+ * work on the current session there, so a rejected file leaves it running.
  */
-export function loadSessionFromObject(data: unknown): SessionFile | null {
+export function loadSessionFromObject(data: unknown, onAccepted?: () => void): SessionFile | null {
   const session = validateSession(data);
   if (!session) return null;
+  onAccepted?.();
 
   const inputStore = useInputStore.getState();
-  if (session.text_input) inputStore.setTextInput(session.text_input);
-  if (session.parse_result) inputStore.setParseResult(session.parse_result);
+  // Set the empty parts too. What the previous session left behind would mix
+  // with the loaded one, and the next save would keep the mixture.
+  inputStore.setTextInput(session.text_input ?? '');
+  inputStore.setSelectedFile(null);
+  inputStore.setParseResult(session.parse_result ?? null);
   if (session.screen) inputStore.setScreen(session.screen);
 
   const mappingStore = useMappingStore.getState();
+  mappingStore.resetMapping();
+  mappingStore.setTopN(mappingStore.defaultTopN);
   if (session.mapping_response) {
     mappingStore.setMappingResponse(session.mapping_response);
 
     useMappingStore.setState({
-      currentItemIndex: session.current_position,
+      currentItemIndex: session.current_position ?? 0,
+      loadedItemCount: session.mapping_response.items.filter(Boolean).length,
       selections: session.selections ?? {},
       nodeStatuses: session.node_statuses ?? {},
       notes: session.notes ?? {},
@@ -135,12 +258,29 @@ export function useSession() {
     if (!rehydrated || checkedRef.current) return;
     checkedRef.current = true;
 
-    if (tabIdentity.isNewTab) return;    // D-01: fresh ?new=1 tab, already clean
-    if (tabIdentity.hasIdentity) return; // D-08: refreshed tab, already hydrated from own keys
+    // D-01: a fresh ?new=1 tab is already clean. D-08: a refreshed tab has already
+    // hydrated from its own keys. Either way the identity is known.
+    if (tabIdentity.isNewTab || tabIdentity.hasIdentity) {
+      const { tabId } = tabIdentity;
+      reopenDroppedSession(tabId);
+      void claimSession(tabId).then((claimed) => {
+        // The user may have resumed another session in the meantime.
+        if (!claimed && activeTabId() === tabId) leaveSharedSession(tabId);
+      });
+      return;
+    }
 
     // D-07: No identity — auto-resume most-recently-modified session.
+    // Work under the shared placeholder keys has already loaded into this tab, so
+    // it wins over the registry; with no saved sessions either, the tab stays fresh.
     const registry = readRegistry();
-    if (registry.length === 0) return; // No sessions → stay fresh
+    const input = useInputStore.getState();
+    const hasWork =
+      useMappingStore.getState().mappingResponse || input.parseResult || input.textInput;
+    if (hasWork || registry.length === 0) {
+      claimIdentity();
+      return;
+    }
 
     // Registry is already sorted descending by updatedAt (upsertRegistry maintains order).
     // COPY under a fresh tabId so no two tabs share an id (Pitfall 5, T-03-06).
@@ -223,10 +363,15 @@ export function useSession() {
   const clearStores = useCallback(() => {
     useMappingStore.getState().resetMapping();
     useInputStore.getState().reset();
-    const mappingKey = useMappingStore.persist.getOptions().name;
-    const inputKey = useInputStore.persist.getOptions().name;
-    if (mappingKey) localStorage.removeItem(mappingKey);
-    if (inputKey) localStorage.removeItem(inputKey);
+    // The stores' own removeItem also cancels a write that is still waiting.
+    for (const { name, storage } of [
+      useMappingStore.persist.getOptions(),
+      useInputStore.persist.getOptions(),
+    ]) {
+      if (name) storage?.removeItem(name);
+    }
+    const tabId = activeTabId();
+    if (tabId) deleteFromRegistry(tabId);
   }, []);
 
   // D-01/D-03: Open a fresh tab instantly — no confirmation (T-03-07 guard: pathname only)
@@ -258,11 +403,11 @@ export function useSession() {
     downloadSession();
   }, [downloadSession]);
 
-  const handleLoadSessionFile = useCallback(async (file: File) => {
+  const handleLoadSessionFile = useCallback(async (file: File, onAccepted?: () => void) => {
     try {
       const text = await file.text();
       const data = JSON.parse(text);
-      const session = loadSessionFromObject(data);
+      const session = loadSessionFromObject(data, onAccepted);
       if (!session) {
         throw new Error('Invalid session file format');
       }

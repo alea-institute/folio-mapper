@@ -46,6 +46,7 @@ from app.models.mapping_models import (
 )
 from app.models.parse_models import ParseItem
 from app.services.branch_config import BRANCH_CONFIG, EXCLUDED_BRANCHES, get_branch_color, get_branch_display_name
+from app.services.folio_search import SearchableFOLIO
 
 logger = logging.getLogger(__name__)
 
@@ -216,7 +217,7 @@ def get_folio() -> FOLIO:
         _folio_error = None
         try:
             logger.info("Loading FOLIO ontology from GitHub...")
-            _folio_instance = FOLIO(github_repo_branch="main")
+            _folio_instance = SearchableFOLIO(github_repo_branch="main")
             _init_branch_roots()
             logger.info("FOLIO ontology loaded: %d classes", len(_folio_instance.classes))
             return _folio_instance
@@ -1318,8 +1319,9 @@ async def search_all_items(
     results: list[ItemMappingResult] = []
 
     for item in items:
-        candidates = search_candidates(
-            item.text, threshold, max_per_branch,
+        # Off the event loop, so status checks and other requests still get answers.
+        candidates = await asyncio.to_thread(
+            search_candidates, item.text, threshold, max_per_branch,
             use_bridging=True, mandatory_branches=mandatory_branches,
         )
 
@@ -1393,7 +1395,9 @@ async def _llm_enhance_mandatory(
 
         branch_new: dict[str, tuple[object, float]] = {}
         for label in suggested_labels:
-            results = _search_within_branch(folio, label, branch_hashes, threshold=0.05)
+            results = await asyncio.to_thread(
+                _search_within_branch, folio, label, branch_hashes, threshold=0.05,
+            )
             for iri_hash, owl_class, search_score in results:
                 if iri_hash in existing_hashes:
                     continue

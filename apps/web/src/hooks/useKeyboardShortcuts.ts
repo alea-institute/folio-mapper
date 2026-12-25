@@ -1,5 +1,23 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMappingStore } from '../store/mapping-store';
+
+const NON_TEXT_INPUTS = ['checkbox', 'radio', 'button', 'submit', 'reset'];
+
+const CONTROLS = 'button, a[href], summary, [role="button"], [role="tab"]';
+
+/**
+ * True when the focused element needs this key itself. `clicked` is the control
+ * that got its focus from a mouse click, if any.
+ */
+function belongsToFocusedElement(e: KeyboardEvent, clicked: Element | null): boolean {
+  const target = e.target;
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || target.matches('textarea, select')) return true;
+  if (target instanceof HTMLInputElement && !NON_TEXT_INPUTS.includes(target.type)) return true;
+  // Enter activates a control that the user reached with the keyboard. After a
+  // mouse click, Enter still moves on to the next item.
+  return e.key === 'Enter' && target.matches(CONTROLS) && target !== clicked;
+}
 
 /**
  * Keyboard shortcuts for the mapping screen.
@@ -12,13 +30,36 @@ export function useKeyboardShortcuts(active: boolean, onExport?: () => void, onS
   const [showGoToDialog, setShowGoToDialog] = useState(false);
   const [showShortcutsOverlay, setShowShortcutsOverlay] = useState(false);
 
+  // `:focus-visible` cannot tell a click from Tab here: browsers turn it on when
+  // the key goes down, before this handler runs.
+  const clickedControl = useRef<Element | null>(null);
+  useEffect(() => {
+    const onPointerDown = (e: Event) => {
+      clickedControl.current = e.target instanceof Element ? e.target.closest(CONTROLS) : null;
+    };
+    const onFocusIn = (e: Event) => {
+      if (e.target !== clickedControl.current) clickedControl.current = null;
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('focusin', onFocusIn, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('focusin', onFocusIn, true);
+    };
+  }, []);
+
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (!active) return;
+      if (!active || e.defaultPrevented || e.altKey) return;
 
-      // Don't intercept if user is in an input/textarea
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      // An open dialog covers the review, so shortcuts must not change it. Each
+      // dialog closes itself on Escape; "?" also closes the shortcut list.
+      if (document.querySelector('[role="dialog"]')) {
+        if (e.key === '?' && showShortcutsOverlay) setShowShortcutsOverlay(false);
+        return;
+      }
+
+      if (belongsToFocusedElement(e, clickedControl.current)) return;
 
       // Ctrl+E for export
       if ((e.ctrlKey || e.metaKey) && e.key === 'e') {
@@ -30,10 +71,12 @@ export function useKeyboardShortcuts(active: boolean, onExport?: () => void, onS
       switch (e.key) {
         case 'Enter':
         case 'ArrowRight':
+          if (e.ctrlKey || e.metaKey) break;
           e.preventDefault();
           nextItem();
           break;
         case 'ArrowLeft':
+          if (e.ctrlKey || e.metaKey) break;
           e.preventDefault();
           prevItem();
           break;
@@ -73,15 +116,11 @@ export function useKeyboardShortcuts(active: boolean, onExport?: () => void, onS
           break;
         case '?':
           e.preventDefault();
-          setShowShortcutsOverlay((prev) => !prev);
-          break;
-        case 'Escape':
-          setShowGoToDialog(false);
-          setShowShortcutsOverlay(false);
+          setShowShortcutsOverlay(true);
           break;
       }
     },
-    [active, nextItem, prevItem, skipItem, acceptAllDefaults, onExport, onSuggest, onReview],
+    [active, showShortcutsOverlay, nextItem, prevItem, skipItem, acceptAllDefaults, onExport, onSuggest, onReview],
   );
 
   useEffect(() => {

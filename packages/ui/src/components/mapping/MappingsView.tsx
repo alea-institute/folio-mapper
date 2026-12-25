@@ -8,6 +8,7 @@ import type {
 } from '@folio-mapper/core';
 import { DetailPanel } from './DetailPanel';
 import { EntityGraphModal } from './EntityGraphModal';
+import { useDialog } from '../../hooks/useDialog';
 
 const EntityGraph = lazy(() =>
   import('./graph/EntityGraph').then((m) => ({ default: m.EntityGraph })),
@@ -40,7 +41,7 @@ function collectMappedConcepts(
 ): MappedConcept[] {
   const selectedHashes = selections[itemIndex] || [];
   if (selectedHashes.length === 0) return [];
-  const item = mappingResponse.items.find((i) => i.item_index === itemIndex);
+  const item = mappingResponse.items.find((i) => i?.item_index === itemIndex);
   if (!item) return [];
   const concepts: MappedConcept[] = [];
   for (const group of item.branch_groups) {
@@ -359,7 +360,7 @@ export function MappingsView({
 
   // Current item for DetailPanel
   const currentItem: ItemMappingResult | undefined = selectedItemIndex !== null
-    ? mappingResponse.items.find((i) => i.item_index === selectedItemIndex)
+    ? mappingResponse.items.find((i) => i?.item_index === selectedItemIndex)
     : undefined;
 
   // Draw SVG lines
@@ -423,22 +424,14 @@ export function MappingsView({
     };
   }, [drawLines]);
 
-  // Escape to close
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
-  }, [onClose]);
+  const dialog = useDialog(onClose);
 
   const nodes = inputHierarchy || [];
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6"
-      role="dialog"
-      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6 focus:outline-none"
+      {...dialog}
       aria-label="Input-to-Output Mappings"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
@@ -460,7 +453,9 @@ export function MappingsView({
         </div>
 
       {/* 3-panel layout */}
-      <div className="relative flex min-h-0 flex-1">
+      {/* The connecting lines need the columns side by side, so a narrow screen scrolls sideways */}
+      <div className="flex min-h-0 flex-1 overflow-x-auto">
+      <div className="relative flex min-h-0 min-w-[1060px] flex-1">
         {/* SVG overlay spanning left pane + gutter + middle pane */}
         <svg
           ref={svgRef}
@@ -620,6 +615,7 @@ export function MappingsView({
             </div>
           )}
         </div>
+      </div>
       </div>
       </div>
 

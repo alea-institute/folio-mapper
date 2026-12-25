@@ -138,3 +138,13 @@ def test_missing_identifiers_do_not_make_an_outline():
 def test_a_blank_first_column_does_not_make_an_outline():
     result = _csv(",Contract Law,a\n,Tort Law,b\n,Property Law,c\n")
     assert result.format == "flat"
+
+
+@pytest.mark.parametrize(
+    "header", ["FOLIO ID,Name", "Notes,Practice Area", "Selected,Topic", "ID,Label"]
+)
+def test_a_header_above_an_unfilled_column_is_not_a_parent(header):
+    result = _csv(f"{header}\n,Contract Law\n,Tort Law\n,Property Law\n")
+    assert result.format == "flat"
+    assert result.headers == header.split(",")
+    assert [i.text for i in result.items] == ["Contract Law", "Tort Law", "Property Law"]
