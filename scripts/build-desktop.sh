@@ -20,8 +20,9 @@ if [ ! -d ".venv" ]; then
     echo "ERROR: backend/.venv not found. Run 'uv sync --locked' in backend first."
     exit 1
 fi
-# uv creates .venv without pip, so uv supplies PyInstaller for this one run.
-uv run --no-sync --with pyinstaller pyinstaller folio-mapper.spec --noconfirm --clean
+# uv creates .venv without pip, so uv installs PyInstaller.
+uv pip install --python .venv pyinstaller --quiet
+uv run --no-sync pyinstaller folio-mapper.spec --noconfirm --clean
 
 # Step 3: Compile Electron TypeScript
 echo ""
