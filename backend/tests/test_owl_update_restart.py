@@ -220,3 +220,20 @@ def test_a_commit_of_another_branch_does_not_count_as_loaded(branches, monkeypat
     assert _labels() == ["Main"]
     svc._check_once()
     assert _labels() == ["Main", "Merged"]
+
+
+def test_the_first_check_replaces_a_file_of_unknown_age(github):
+    """The file can come from an earlier version, or from another app."""
+    folio_service.get_folio()
+    github.update(owl=_owl("Old", "New"), sha="sha-new")
+    _restart()  # no check has run yet, so no commit is recorded
+    assert _labels() == ["Old"]
+    svc._check_once()
+    assert _labels() == ["Old", "New"]
+
+
+def test_the_first_check_after_a_download_does_not_download_again(github, monkeypatch):
+    folio_service.get_folio()
+    monkeypatch.setattr(svc, "_apply_update", lambda: pytest.fail("downloaded again"))
+    svc._check_once()
+    assert svc.get_update_status().owl_commit_sha == "sha-old"

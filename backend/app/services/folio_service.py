@@ -61,6 +61,7 @@ _folio_instance: FOLIO | None = None
 _folio_lock = threading.Lock()
 _folio_loading = False
 _folio_error: str | None = None
+_folio_from_cache = False  # loaded from a file that was already there, of unknown age
 _folio_is_substitute = False  # loaded from main, because the chosen branch did not load
 
 # IRI hash -> branch display name cache
@@ -264,6 +265,11 @@ def _load_folio() -> FOLIO:
         return folio
 
 
+def is_from_cache() -> bool:
+    """Tell whether the loaded ontology came from a file of unknown age."""
+    return _folio_from_cache
+
+
 def is_substitute() -> bool:
     """Tell whether the next update check has to fetch the ontology in any case."""
     return _folio_is_substitute
@@ -271,13 +277,17 @@ def is_substitute() -> bool:
 
 def _load_folio_branch(branch: str) -> FOLIO:
     """Load one branch of the ontology, and replace a cached file that does not load."""
+    global _folio_from_cache
+    _folio_from_cache = False
+    cached = False
     try:
-        return SearchableFOLIO(github_repo_branch=branch)
+        cached = bool(FOLIO.load_cache(github_repo_branch=branch))
+        folio = SearchableFOLIO(github_repo_branch=branch)
+        _folio_from_cache = cached
+        return folio
     except Exception as e:
         # A file cut off inside a character cannot even be read, so it is damaged too.
-        if not isinstance(e, UnicodeDecodeError) and not FOLIO.load_cache(
-            github_repo_branch=branch
-        ):
+        if not isinstance(e, UnicodeDecodeError) and not cached:
             raise
         # The library rewrites the file at each start, so a start that ends early cuts it off.
         logger.warning("The cached ontology does not load, downloading it again: %s", e)
@@ -311,9 +321,10 @@ async def warmup_folio() -> FolioStatus:
 
 def reload_folio(new_instance: FOLIO) -> None:
     """Hot-swap the FOLIO singleton with a new instance. Thread-safe."""
-    global _folio_loading, _folio_error, _folio_is_substitute
+    global _folio_loading, _folio_error, _folio_from_cache, _folio_is_substitute
     with _folio_lock:
         _publish_folio(new_instance)
+        _folio_from_cache = False
         _folio_is_substitute = False
         _folio_error = None
         _folio_loading = False
