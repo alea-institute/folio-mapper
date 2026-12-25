@@ -6,6 +6,7 @@ import type {
   FolioCandidate,
   ItemMappingResult,
 } from '@folio-mapper/core';
+import { selectedCandidates } from '@folio-mapper/core';
 import { DetailPanel } from './DetailPanel';
 import { EntityGraphModal } from './EntityGraphModal';
 import { useDialog } from '../../hooks/useDialog';
@@ -22,50 +23,8 @@ interface MappingsViewProps {
   onClose: () => void;
 }
 
-interface MappedConcept {
-  iri: string;
-  iri_hash: string;
-  label: string;
-  branch: string;
-  branch_color: string;
-  score: number;
-  definition: string | null;
-  synonyms: string[];
-  hierarchy_path: { label: string; iri_hash: string }[];
-}
-
-function collectMappedConcepts(
-  itemIndex: number,
-  mappingResponse: MappingResponse,
-  selections: Record<number, string[]>,
-): MappedConcept[] {
-  const selectedHashes = selections[itemIndex] || [];
-  if (selectedHashes.length === 0) return [];
-  const item = mappingResponse.items.find((i) => i?.item_index === itemIndex);
-  if (!item) return [];
-  const concepts: MappedConcept[] = [];
-  for (const group of item.branch_groups) {
-    for (const c of group.candidates) {
-      if (selectedHashes.includes(c.iri_hash)) {
-        concepts.push({
-          iri: c.iri,
-          iri_hash: c.iri_hash,
-          label: c.label,
-          branch: c.branch,
-          branch_color: c.branch_color,
-          score: c.score,
-          definition: c.definition,
-          synonyms: c.synonyms,
-          hierarchy_path: c.hierarchy_path,
-        });
-      }
-    }
-  }
-  return concepts;
-}
-
-function groupByBranch(concepts: MappedConcept[]): Record<string, MappedConcept[]> {
-  const grouped: Record<string, MappedConcept[]> = {};
+function groupByBranch(concepts: FolioCandidate[]): Record<string, FolioCandidate[]> {
+  const grouped: Record<string, FolioCandidate[]> = {};
   for (const c of concepts) {
     (grouped[c.branch] ??= []).push(c);
   }
@@ -77,11 +36,11 @@ function groupByBranch(concepts: MappedConcept[]): Record<string, MappedConcept[
 interface OutputTreeNode {
   label: string;
   iriHash: string | null;
-  concept: MappedConcept | null; // non-null for leaf/mapped concepts
+  concept: FolioCandidate | null; // non-null for leaf/mapped concepts
   children: OutputTreeNode[];
 }
 
-function buildOutputTree(concepts: MappedConcept[]): OutputTreeNode[] {
+function buildOutputTree(concepts: FolioCandidate[]): OutputTreeNode[] {
   const roots: OutputTreeNode[] = [];
   for (const c of concepts) {
     // Skip the first element (branch root — already shown as branch header)
@@ -301,7 +260,10 @@ export function MappingsView({
 
   // All mapped concepts for selected input item
   const selectedConcepts = useMemo(
-    () => selectedItemIndex === null ? [] : collectMappedConcepts(selectedItemIndex, mappingResponse, selections),
+    () => selectedItemIndex === null ? [] : selectedCandidates(
+      mappingResponse.items.find((i) => i?.item_index === selectedItemIndex),
+      selections[selectedItemIndex] ?? [],
+    ),
     [selectedItemIndex, mappingResponse, selections],
   );
   const branchGroups = groupByBranch(selectedConcepts);
