@@ -37,7 +37,9 @@ Only #63 and #64 conflict:
 ## Constraints
 
 - Close each original once its replacement merges.
-- Later pull requests outside this drain may build on the original heads. Check their base commits first.
+- #56, #57, and #58 build on #42. #59 builds on #46, and #60 on #43. This review did not cover them.
+- Each of those five targets its parent's branch. After the replacement merges, point it at `main`. Use merge commits, because a squash would hide the shared commit from Git.
+- #56, #57, #58, and #60 merge with the replacement of their parent without a conflict. #59 conflicts with #64 in `adoptSession` in `apps/web/src/hooks/useSession.ts`. Keep the #64 side: it registers the copy after the stores reset, not before. Nobody has tested that resolution.
 
 ## Next step
 
