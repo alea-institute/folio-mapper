@@ -357,3 +357,67 @@ def test_single_tab_delimited_line():
     # Single row with multiple cells → flat with 1 item
     assert result.total_items == 1
     assert result.items[0].text == "Contract Law"
+
+
+# --- Rows that earlier versions lost, merged, or mangled ---
+
+
+def test_later_markdown_table_header_is_not_an_item():
+    result = parse_text(
+        "| Area | Note |\n|---|---|\n| Contracts | x |\n\n"
+        "More areas:\n\n"
+        "| Area | Note |\n|---|---|\n| Torts | y |\n| Tax | z |"
+    )
+
+    assert [item.text for item in result.items] == ["Contracts", "Torts", "Tax"]
+    assert result.headers == ["Area", "Note"]
+
+
+def test_dash_only_markdown_row_keeps_the_row_above_it():
+    result = parse_text("| Area | Note |\n|---|---|\n| Contracts | x |\n| - | - |\n| Torts | y |")
+
+    assert [item.text for item in result.items] == ["Contracts", "Torts"]
+
+
+def test_markdown_table_with_tabs_is_still_a_table():
+    result = parse_text("| Area | Note |\n| --- | --- |\n| Contracts\t| x |\n| Torts | y |")
+
+    assert result.headers == ["Area", "Note"]
+    assert [item.text for item in result.items] == ["Contracts", "Torts"]
+
+
+def test_spreadsheet_paste_keeps_a_multiline_cell_in_one_item():
+    result = parse_text('Topic\tCode\n"Tort\nLaw"\t1\n"The ""Rule"" in Shelley"\t2\nTax\t3')
+
+    assert [item.text for item in result.items] == ["Tort\nLaw", 'The "Rule" in Shelley', "Tax"]
+
+
+def test_ordinary_quotes_in_tabbed_text_stay_in_the_item():
+    result = parse_text('Topic\tCode\n"Force majeure"\t1\n"Act of God" clause\t2')
+
+    assert [item.text for item in result.items] == ['"Force majeure"', '"Act of God" clause']
+
+
+def test_numbered_list_paste_keeps_the_text_not_the_numbers():
+    result = parse_text("1.\tContracts\n2.\tTorts\n3.\tTax")
+
+    assert [item.text for item in result.items] == ["Contracts", "Torts", "Tax"]
+    assert result.headers is None
+
+
+def test_nested_list_paste_keeps_its_hierarchy():
+    result = parse_text("1.\tLitigation\n\ta.\tTorts\n\tb.\tContracts\n\t\ti.\tLeases")
+
+    assert [(item.text, item.ancestry) for item in result.items] == [
+        ("Litigation", []),
+        ("Torts", ["Litigation"]),
+        ("Contracts", ["Litigation"]),
+        ("Leases", ["Litigation", "Contracts"]),
+    ]
+
+
+def test_marker_like_cells_stay_when_other_rows_have_none():
+    result = parse_text("A.\tfirst\nTorts\tsecond\nTax\tthird\nWills\tfourth")
+
+    assert result.headers == ["A.", "first"]
+    assert [item.text for item in result.items] == ["Torts", "Tax", "Wills"]

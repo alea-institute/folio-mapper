@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import csv
 import io
-from codecs import BOM_UTF16_BE, BOM_UTF16_LE
+from codecs import BOM_UTF16_BE, BOM_UTF16_LE, BOM_UTF32_BE, BOM_UTF32_LE
+from collections.abc import Iterable, Sequence
 from contextlib import closing
 from pathlib import Path
 from zipfile import BadZipFile
@@ -23,6 +24,8 @@ ALLOWED_EXTENSIONS = {".xlsx", ".csv", ".tsv", ".txt", ".md"}
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 MAX_ROWS = 50_000
 MAX_COLUMNS = 50
+# Blank formatted cells are skipped, but a sheet made of them must not run without end.
+MAX_SCANNED_CELLS = 25_000_000
 
 
 def detect_headers(rows: list[list[str]]) -> tuple[list[str] | None, list[list[str]]]:
@@ -32,13 +35,14 @@ def detect_headers(rows: list[list[str]]) -> tuple[list[str] | None, list[list[s
         return None, rows
 
     first = rows[0]
-    second = rows[1]
+    # A spacer row says nothing about the data's shape, so compare with the next filled row.
+    second = next((row for row in rows[1:] if any(c.strip() for c in row)), rows[1])
 
     first_filled = all(c.strip() for c in first)
     second_has_blanks = any(not c.strip() for c in second)
     multi_col = len(first) >= 2
 
-    if first_filled and second_has_blanks:
+    if first_filled and multi_col and second_has_blanks:
         # Hierarchical pattern: header row then indented data
         return [c.strip() for c in first], rows[1:]
 
@@ -112,6 +116,37 @@ class _ActiveChartsheetError(ValueError):
     """The workbook opened on a chartsheet."""
 
 
+def _filled_width(row: Sequence[object]) -> int:
+    """Count the columns up to a row's last filled cell."""
+    for index in range(len(row) - 1, -1, -1):
+        cell = row[index]
+        if cell is not None and str(cell).strip():
+            return index + 1
+    return 0
+
+
+def _collect_rows(source: Iterable[Sequence[object]]) -> list[list[str]]:
+    """Copy rows as text and enforce the limits on filled cells only.
+
+    Spreadsheet programs often save blank, formatted cells far outside the data.
+    """
+    rows: list[list[str]] = []
+    scanned_cells = 0
+    for row_number, row in enumerate(source, start=1):
+        width = _filled_width(row)
+        if width:
+            _validate_row_dimensions(row_number, width)
+        scanned_cells += len(row)
+        if scanned_cells > MAX_SCANNED_CELLS:
+            raise _DimensionError(
+                "The file has too many blank formatted cells. "
+                "Copy the data into a new file and upload it again."
+            )
+        if row_number <= MAX_ROWS:
+            rows.append([str(cell) if cell is not None else "" for cell in row[:MAX_COLUMNS]])
+    return rows
+
+
 def _validate_row_dimensions(row_number: int, column_count: int) -> None:
     if row_number > MAX_ROWS:
         raise _DimensionError(
@@ -124,7 +159,13 @@ def _validate_row_dimensions(row_number: int, column_count: int) -> None:
 
 
 def _decode_text(content: bytes) -> str:
-    """Honor a UTF-16 BOM before trying the legacy text encodings."""
+    """Honor a Unicode BOM before trying the legacy text encodings."""
+    # The UTF-32 LE BOM begins with the UTF-16 LE BOM, so test the longer one first.
+    if content.startswith((BOM_UTF32_LE, BOM_UTF32_BE)):
+        try:
+            return content.decode("utf-32")
+        except UnicodeDecodeError as exc:
+            raise ValueError("Unable to decode file with supported encodings") from exc
     if content.startswith((BOM_UTF16_LE, BOM_UTF16_BE)):
         try:
             return content.decode("utf-16")
@@ -134,6 +175,11 @@ def _decode_text(content: bytes) -> str:
     try:
         return content.decode("utf-8-sig")
     except UnicodeDecodeError:
+        pass
+    try:
+        # Windows programs save curly quotes, dashes, and ellipses in this encoding.
+        return content.decode("cp1252")
+    except UnicodeDecodeError:
         return content.decode("latin-1")
 
 
@@ -142,16 +188,12 @@ def _read_csv(content: bytes, delimiter: str = ",") -> list[list[str]]:
     reader = csv.reader(
         io.StringIO(_decode_text(content), newline=""), delimiter=delimiter, strict=True
     )
-    rows: list[list[str]] = []
     try:
-        for row_number, row in enumerate(reader, start=1):
-            _validate_row_dimensions(row_number, len(row))
-            rows.append(row)
+        return _collect_rows(reader)
     except csv.Error as exc:
         file_type = "TSV" if delimiter == "\t" else "CSV"
         location = f" at line {reader.line_num}" if reader.line_num else ""
         raise ValueError(f"Invalid {file_type}{location}: {exc}.") from exc
-    return rows
 
 
 def _read_excel(content: bytes) -> list[list[str]]:
@@ -168,11 +210,11 @@ def _read_excel(content: bytes) -> list[list[str]]:
                     "The active Excel tab is a chart sheet. Activate a worksheet, "
                     "save the workbook, and upload it again."
                 )
-            rows: list[list[str]] = []
-            for row_number, row in enumerate(sheet.iter_rows(values_only=True), start=1):
-                _validate_row_dimensions(row_number, len(row))
-                rows.append([str(cell) if cell is not None else "" for cell in row])
-            return rows
+            # Trust the cells, not the saved sheet size, which can cover blank columns.
+            sheet.reset_dimensions()
+            rows = _collect_rows(sheet.iter_rows(values_only=True))
+            width = max((len(row) for row in rows), default=0)
+            return [row + [""] * (width - len(row)) for row in rows]
     except (_DimensionError, _ActiveChartsheetError):
         raise
     except (
@@ -216,6 +258,13 @@ def parse_file(content: bytes, filename: str) -> ParseResult:
     elif ext == ".tsv":
         rows = _read_csv(content, delimiter="\t")
     elif ext in (".txt", ".md"):
+        # Imported here because text_parser builds on parse_tabular above.
+        from app.services.text_parser import parse_structured_text
+
+        structured = parse_structured_text(_decode_text(content))
+        if structured is not None:
+            structured.source_filename = filename
+            return structured
         rows = _read_text(content)
     else:
         raise ValueError(f"Unsupported file type: {ext}")

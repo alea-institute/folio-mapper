@@ -7,6 +7,7 @@ from xml.etree.ElementTree import ParseError
 
 import pytest
 from openpyxl import Workbook
+from openpyxl.styles import Font
 from openpyxl.chart import BarChart, Reference
 
 from app.services import file_parser
@@ -402,3 +403,106 @@ def test_parse_stops_at_first_tabular_overflow(
     assert str(error.value) == message
     if extension == "xlsx":
         workbook.close.assert_called_once_with()
+
+
+# --- Rows that earlier versions lost, merged, or mangled ---
+
+
+def _xlsx(rows, format_cell: str | None = None) -> bytes:
+    workbook = Workbook()
+    for row in rows:
+        workbook.active.append(row)
+    if format_cell:
+        workbook.active[format_cell].font = Font(bold=True)
+    with BytesIO() as buffer:
+        workbook.save(buffer)
+        return buffer.getvalue()
+
+
+def _texts(result) -> list[str]:
+    return [item.text for item in result.items]
+
+
+@pytest.mark.parametrize("filename", ["areas.md", "areas.txt"])
+def test_uploaded_markdown_table_matches_the_pasted_one(filename):
+    text = "| Area | Note |\n| --- | --- |\n| Contracts | x |\n| Torts | y |\n"
+
+    result = parse_file(text.encode(), filename)
+
+    assert _texts(result) == ["Contracts", "Torts"]
+    assert result.headers == ["Area", "Note"]
+    assert result.source_filename == filename
+
+
+def test_uploaded_indented_text_keeps_its_hierarchy():
+    result = parse_file(b"Litigation\n\tTorts\n\tContracts\n\t\tLeases\n", "areas.txt")
+
+    assert result.format == "hierarchical"
+    assert result.source_filename == "areas.txt"
+    assert result.items[3].ancestry == ["Litigation", "Contracts"]
+
+
+@pytest.mark.parametrize("filename", ["areas.txt", "areas.csv"])
+def test_windows_1252_punctuation_does_not_split_or_garble_rows(filename):
+    lines = ["Clients\u2019 rights", "Notice\u2026 waived", "Caf\u00e9 \u2013 lease"]
+
+    result = parse_file("\n".join(lines).encode("cp1252"), filename)
+
+    assert _texts(result) == lines
+
+
+@pytest.mark.parametrize("encoding", ["utf-32", "utf-32-be"])
+def test_utf32_upload_is_decoded(encoding):
+    bom = b"\x00\x00\xfe\xff" if encoding == "utf-32-be" else b""
+
+    result = parse_file(bom + "Contracts\nTorts".encode(encoding), "areas.csv")
+
+    assert _texts(result) == ["Contracts", "Torts"]
+
+
+def test_hierarchical_file_keeps_every_filled_cell():
+    result = parse_file(
+        b"Area,Topic,Detail\nLitigation,Torts,\n,,Injury\n,,Auto\n,Contracts,\n,,Leases\n",
+        "areas.csv",
+    )
+
+    assert [(item.text, item.ancestry) for item in result.items] == [
+        ("Litigation", []),
+        ("Torts", ["Litigation"]),
+        ("Injury", ["Litigation", "Torts"]),
+        ("Auto", ["Litigation", "Torts"]),
+        ("Contracts", ["Litigation"]),
+        ("Leases", ["Litigation", "Contracts"]),
+    ]
+
+
+def test_blank_second_row_does_not_turn_the_first_item_into_a_header():
+    result = parse_file(_xlsx([["Contracts"], [None], ["Torts"], ["Tax"]]), "areas.xlsx")
+
+    assert result.headers is None
+    assert _texts(result) == ["Contracts", "Torts", "Tax"]
+
+
+@pytest.mark.parametrize("format_cell", ["XFD1", "A1048576"])
+def test_blank_formatted_cells_do_not_count_toward_the_limits(format_cell):
+    result = parse_file(_xlsx([["Contracts"], ["Torts"]], format_cell), "areas.xlsx")
+
+    assert _texts(result) == ["Contracts", "Torts"]
+
+
+def test_trailing_blank_csv_columns_do_not_count_toward_the_limits():
+    result = parse_file(b"Contracts" + b"," * 60 + b"\nTorts\n", "areas.csv")
+
+    assert _texts(result) == ["Contracts", "Torts"]
+
+
+def test_data_past_blank_columns_still_counts_toward_the_limits():
+    with pytest.raises(ValueError, match=r"Row 2 has too many columns \(61\)"):
+        parse_file(b"Contracts\nTorts" + b"," * 60 + b"x\n", "areas.csv")
+
+
+def test_scan_of_blank_formatted_cells_is_bounded(monkeypatch):
+    monkeypatch.setattr(file_parser, "MAX_SCANNED_CELLS", 100)
+
+    with pytest.raises(ValueError, match="too many blank formatted cells"):
+        parse_file(_xlsx([["Contracts"]], "XFD1"), "areas.xlsx")
