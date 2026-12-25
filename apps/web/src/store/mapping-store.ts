@@ -71,6 +71,8 @@ interface MappingState {
 
   // LLM enhancement state (symbolic results shown, pipeline enhancing in background)
   isPipelineEnhancing: boolean;
+  /** What the app selected for each item. Selections that differ are the user's. */
+  autoSelections: Record<number, string[]>;
 
   // FOLIO loading state
   folioStatus: FolioStatus;
@@ -236,6 +238,7 @@ export const useMappingStore = create<MappingState>()(
       isBatchLoading: false,
       batchLoadingError: null,
       isPipelineEnhancing: false,
+      autoSelections: {},
       folioStatus: { loaded: false, concept_count: 0, loading: false, error: null },
       isLoadingCandidates: false,
       error: null,
@@ -244,6 +247,7 @@ export const useMappingStore = create<MappingState>()(
         set({
           mappingResponse: response,
           totalItems: response.total_items,
+          autoSelections: {},
         }),
 
       nextItem: () => {
@@ -623,6 +627,7 @@ export const useMappingStore = create<MappingState>()(
           totalItems: totalCount,
           currentItemIndex: 0,
           selections,
+          autoSelections: { ...selections },
           nodeStatuses,
           topN: defaultTopN,
           branchStates,
@@ -647,11 +652,12 @@ export const useMappingStore = create<MappingState>()(
       },
 
       appendMappingItems: (newItems, pipelineMetadata?) => {
-        const { mappingResponse, selections, nodeStatuses, branchStates, inputBranchStates, pipelineMetadata: existingMeta, currentItemIndex, searchFilterHashes } = get();
+        const { mappingResponse, selections, nodeStatuses, branchStates, inputBranchStates, pipelineMetadata: existingMeta, currentItemIndex, searchFilterHashes, autoSelections } = get();
         if (!mappingResponse) return;
 
         const items = [...mappingResponse.items];
         const updatedSelections = { ...selections };
+        const updatedAutoSelections = { ...autoSelections };
         const updatedStatuses = { ...nodeStatuses };
         const updatedBranchStates = { ...branchStates };
 
@@ -661,10 +667,12 @@ export const useMappingStore = create<MappingState>()(
           const previous: ItemMappingResult | undefined = items[index];
           const selected = selections[index] ?? [];
           // LLM results replace items that may already be under review. Once the
-          // user has changed or finished an item, their decision stands.
+          // user has changed or finished an item, their decision stands. Compare with
+          // what the app selected, not with the candidates on screen: the mandatory
+          // fallback and a search add candidates without selecting them.
           const isReviewed = previous !== undefined && (
             (nodeStatuses[index] ?? 'pending') !== 'pending' ||
-            !sameHashes(selected, getHighConfidenceCandidates(previous))
+            !sameHashes(selected, autoSelections[index] ?? getHighConfidenceCandidates(previous))
           );
           const searchResults = index === currentItemIndex ? searchFilterHashes ?? [] : [];
 
@@ -675,6 +683,7 @@ export const useMappingStore = create<MappingState>()(
           if (!isReviewed) {
             updatedStatuses[index] = 'pending';
             updatedSelections[index] = getHighConfidenceCandidates(item);
+            updatedAutoSelections[index] = updatedSelections[index];
           }
           // Register new branches
           for (const group of item.branch_groups) {
@@ -693,6 +702,7 @@ export const useMappingStore = create<MappingState>()(
         set({
           mappingResponse: { ...mappingResponse, items },
           selections: updatedSelections,
+          autoSelections: updatedAutoSelections,
           nodeStatuses: updatedStatuses,
           branchStates: updatedBranchStates,
           loadedItemCount: get().loadedItemCount + firstTimeCount,
@@ -717,6 +727,7 @@ export const useMappingStore = create<MappingState>()(
           currentItemIndex: 0,
           totalItems: 0,
           selections: {},
+          autoSelections: {},
           nodeStatuses: {},
           topN: 5,
           branchStates: {},
@@ -774,6 +785,7 @@ export const useMappingStore = create<MappingState>()(
           topN: p.defaultTopN ?? current.defaultTopN ?? 5,
           // Reset transient fields (folioStatus left to warmup hook)
           selectedCandidateIri: null,
+          autoSelections: {},
           isLoadingCandidates: false,
           error: null,
           // On recovery, batch loading is no longer in progress

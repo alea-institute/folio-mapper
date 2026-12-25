@@ -325,6 +325,25 @@ describe('mapping-store', () => {
       expect(hashesOf(0)).toEqual(['Judged']);
     });
 
+    it.each(['fallback', 'search'])('does not take unselected %s results for an edit', (source) => {
+      const store = useMappingStore.getState();
+      const found = item(0, [candidate('Found', 95, 'Service')]);
+      if (source === 'fallback') store.mergeFallbackResults(0, found.branch_groups);
+      else store.mergeSearchResults(0, { items: [found], total_items: 1, branches_available: [] });
+
+      store.appendMappingItems([item(0, [candidate('Judged', 95)])]);
+
+      expect(useMappingStore.getState().selections[0]).toEqual(['Judged']);
+    });
+
+    it('keeps an edit made between two rounds of results', () => {
+      const store = useMappingStore.getState();
+      store.appendMappingItems([item(0, [candidate('Judged', 95), candidate('Low', 40)])]);
+      store.toggleCandidate(0, 'Low');
+      store.appendMappingItems([item(0, [candidate('Later', 95)])]);
+      expect(useMappingStore.getState().selections[0]).toEqual(['Judged', 'Low']);
+    });
+
     it('keeps the results of the search on screen', () => {
       const store = useMappingStore.getState();
       store.mergeSearchResults(0, { items: [item(0, [candidate('Found', 30, 'Service')])], total_items: 1, branches_available: [] });
