@@ -50,6 +50,11 @@ test('work typed in a duplicate at once stays out of the original', async ({ ses
   await items(original).fill('Contract Law');
   await original.reload();
   const id = await tabId(original);
+  // Until the original holds its session again, the duplicate could claim it first.
+  // The original would then move to a new id, which also keeps both apart.
+  await expect
+    .poll(() => original.evaluate(async () => (await navigator.locks.query()).held?.map((l) => l.name)))
+    .toContain(`folio-mapper-session-${id}`);
 
   // window.open copies sessionStorage, as "Duplicate tab" does.
   const [duplicate] = await Promise.all([
