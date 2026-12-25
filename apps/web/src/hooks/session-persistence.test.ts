@@ -7,7 +7,7 @@ import type { MappingResponse } from '@folio-mapper/core';
 
 class FakeStorage {
   data = new Map<string, string>();
-  constructor(private quota = Infinity) {}
+  constructor(public quota = Infinity) {}
   get length() { return this.data.size; }
   key(i: number) { return [...this.data.keys()][i] ?? null; }
   getItem(k: string) { return this.data.get(k) ?? null; }
@@ -322,6 +322,43 @@ describe('autosave', () => {
     tab.input.getState().setTextInput('short');
     saveInterval();
     expect(useSaveStatus.getState().failed).toBe(false);
+  });
+
+  it('saves what did not fit once there is room, without a new edit of it', async () => {
+    const tab = await openTab();
+    const { useSaveStatus } = await import('../store/session-storage');
+    const reported = () => useSaveStatus.getState().failed;
+    const savedInput = () => [...local.data].find(([key]) => key.endsWith('-input'))?.[1] ?? '';
+    local = new FakeStorage(3000);
+    vi.stubGlobal('localStorage', local);
+    tab.input.getState().setTextInput('x'.repeat(4000));
+    saveInterval();
+    expect(reported()).toBe(true);
+
+    // Room returns, and another part of the session saves.
+    local.quota = 5000;
+    tab.mapping.getState().setNote(0, 'note');
+    saveInterval();
+    expect(reported()).toBe(false);
+    expect(savedInput()).toContain('xxx');
+
+    tab.input.getState().setTextInput('z'.repeat(6000));
+    saveInterval();
+    expect(reported()).toBe(true);
+    // The user deletes another session. The save follows at once.
+    local.quota = 7000;
+    (await import('../store/session-registry')).deleteFromRegistry('another');
+    act(() => void vi.advanceTimersByTime(1500));
+    expect(reported()).toBe(false);
+
+    tab.input.getState().setTextInput('y'.repeat(9000));
+    saveInterval();
+    expect(reported()).toBe(true);
+    // Room returns while nothing changes here, as when another tab deletes a session.
+    local.quota = Infinity;
+    act(() => void vi.advanceTimersByTime(20_000));
+    expect(reported()).toBe(false);
+    expect(savedInput()).toContain('yyy');
   });
 });
 

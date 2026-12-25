@@ -24,6 +24,9 @@ export interface SessionRecord {
 export const REGISTRY_KEY = 'folio-mapper-session-registry';
 export const MAX_SESSIONS = 5;
 
+/** Called after the user deletes a session, which makes room for others. */
+export const roomListeners: (() => void)[] = [];
+
 /**
  * Read and parse the session registry from localStorage.
  * Returns [] on missing key or JSON parse failure (JSON.parse safety pattern).
@@ -184,6 +187,7 @@ export function deleteFromRegistry(tabId: string): void {
   localStorage.removeItem(`folio-mapper-session-${tabId}-mapping`);
   localStorage.removeItem(`folio-mapper-session-${tabId}-input`);
   backUpSoon();
+  roomListeners.forEach((listener) => listener());
   // Write updated registry back (no QuotaExceeded risk on delete — we're shrinking)
   try {
     localStorage.setItem(REGISTRY_KEY, JSON.stringify(registry));

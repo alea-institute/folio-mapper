@@ -3,7 +3,7 @@ import type { PersistStorage, StorageValue } from 'zustand/middleware';
 import { Deflate, inflateSync, strFromU8, strToU8 } from 'fflate';
 import { create } from 'zustand';
 import { backUpSoon } from './session-backup';
-import { dropSupersededSessions } from './session-registry';
+import { dropSupersededSessions, roomListeners } from './session-registry';
 
 /**
  * The wait after a change. A long session takes about a second to save, so it waits
@@ -12,6 +12,8 @@ import { dropSupersededSessions } from './session-registry';
 const MIN_WAIT_MS = 1000;
 const MAX_WAIT_MS = 5000;
 const WAIT_PER_SAVE_MS = 5;
+/** Another tab can make room at any time, and only a new try tells. */
+const RETRY_MS = 15_000;
 
 /** Longest stretch of a background save before the page gets its turn. */
 const SLICE_MS = 8;
@@ -279,12 +281,19 @@ function sameFields(a: object, b: object): boolean {
 
 const flushers: (() => void)[] = [];
 const discarders: (() => void)[] = [];
+const retriers: (() => void)[] = [];
 const failedKeys = new Set<string>();
 
 /** Save every unsaved change now, instead of at the next interval. */
 export function flushSessionStorage(): void {
   flushers.forEach((flush) => flush());
 }
+
+/** Save again what did not fit, after something else made room. */
+function retryFailedSaves(): void {
+  if (failedKeys.size > 0) retriers.forEach((retry) => retry());
+}
+roomListeners.push(retryFailedSaves);
 
 /** Drop every unsaved change. What is already saved stays. */
 export function discardUnsavedChanges(): void {
@@ -323,6 +332,8 @@ export function createSessionStorage<S extends object>(opts?: {
   const unreadable = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let wait = MIN_WAIT_MS;
+  /** True while the timer only waits to try a failed save again. */
+  let retrying = false;
   let work: { name: string; value: StorageValue<S>; steps: Generator<void, string> }[] = [];
 
   const write = (name: string, value: StorageValue<S>, raw: string) => {
@@ -345,6 +356,14 @@ export function createSessionStorage<S extends object>(opts?: {
     reportSave(name, true);
     opts?.onWrite?.(name);
     backUpSoon();
+    // What fits here may also leave room for a part that did not fit before.
+    retryFailedSaves();
+  };
+
+  const schedule = (ms: number) => {
+    if (timer) clearTimeout(timer);
+    retrying = ms === RETRY_MS;
+    timer = setTimeout(saveInBackground, ms);
   };
 
   /** Also ends a background save. Whatever it had not stored is still pending. */
@@ -357,8 +376,13 @@ export function createSessionStorage<S extends object>(opts?: {
   const flush = () => {
     stop();
     for (const [name, value] of [...pending]) write(name, value, serialize(value));
+    if (pending.size > 0) schedule(RETRY_MS);
   };
   flushers.push(flush);
+  retriers.push(() => {
+    if (![...pending.keys()].some((name) => failedKeys.has(name)) || work.length > 0) return;
+    schedule(wait);
+  });
   discarders.push(() => {
     stop();
     pending.clear();
@@ -367,6 +391,7 @@ export function createSessionStorage<S extends object>(opts?: {
   const saveInBackground = () => {
     const started = new Map(pending);
     const startedAt = performance.now();
+    retrying = false;
     work = [...pending].map(([name, value]) => ({ name, value, steps: serializeInSteps(value) }));
     const runSlice = () => {
       // Without this, an error below would leave the timer set and end autosave.
@@ -382,6 +407,7 @@ export function createSessionStorage<S extends object>(opts?: {
           write(name, value, step.value);
         }
         if (performance.now() >= end) {
+          if (timer) clearTimeout(timer);
           timer = setTimeout(runSlice);
           return;
         }
@@ -389,7 +415,7 @@ export function createSessionStorage<S extends object>(opts?: {
       wait = Math.min(MAX_WAIT_MS, Math.max(MIN_WAIT_MS, (performance.now() - startedAt) * WAIT_PER_SAVE_MS));
       // Changes made during this save wait for the next one.
       const changed = [...pending].some(([name, value]) => started.get(name) !== value);
-      timer = changed ? setTimeout(saveInBackground, wait) : null;
+      if (pending.size > 0) schedule(changed ? wait : RETRY_MS);
     };
     runSlice();
   };
@@ -417,7 +443,7 @@ export function createSessionStorage<S extends object>(opts?: {
       const latest = pending.get(name)?.state ?? saved.get(name);
       if (latest && sameFields(latest, value.state)) return;
       pending.set(name, value);
-      timer ??= setTimeout(saveInBackground, wait);
+      if (!timer || retrying) schedule(wait);
     },
 
     removeItem(name) {
