@@ -99,7 +99,7 @@ export function App() {
   const dismissStalePresetWarning = useDemoStore((s) => s.dismissStalePresetWarning);
   const { upload } = useFileUpload();
   const { itemCount, isTabular } = useTextDetection(textInput);
-  const { loadCandidates, loadPipelineCandidates, loadMandatoryFallback, searchCandidates, cancelBatchLoading } = useMapping();
+  const { loadCandidates, loadPipelineCandidates, loadMissingItems, loadMandatoryFallback, searchCandidates, cancelBatchLoading } = useMapping();
 
   // Fetch desktop auth token + hydrate known models on startup
   useEffect(() => {
@@ -568,11 +568,16 @@ export function App() {
       return;
     }
 
-    setScreen('mapping');
+    await startSearch();
+  };
 
-    const mandatoryBranches = Object.entries(mappingState.inputBranchStates)
-      .filter(([, state]) => state === 'mandatory')
-      .map(([name]) => name);
+  const mandatoryBranches = Object.entries(mappingState.inputBranchStates)
+    .filter(([, state]) => state === 'mandatory')
+    .map(([name]) => name);
+
+  const startSearch = async () => {
+    if (!parseResult) return;
+    setScreen('mapping');
 
     // Build LLM config if active provider has a valid connection
     // (null in demo sessions → regular symbolic search, no token cost)
@@ -596,6 +601,25 @@ export function App() {
       );
     }
   };
+
+  const handleLoadMissing = () => {
+    if (!parseResult) return;
+    void loadMissingItems(
+      parseResult.items,
+      mandatoryBranches.length > 0 ? mandatoryBranches : undefined,
+      resolveLlmConfig(llmState.activeProvider, llmState.configs, isDemoSession),
+    );
+  };
+
+  // Items whose results never arrived: a request failed, or the visit ended early.
+  const isLoadingItems =
+    mappingState.isBatchLoading ||
+    mappingState.isLoadingCandidates ||
+    mappingState.isPipelineEnhancing;
+  const missingItemCount =
+    parseResult && mappingState.mappingResponse && !isLoadingItems
+      ? mappingState.totalItems - mappingState.mappingResponse.items.filter(Boolean).length
+      : 0;
 
   const handleContinueAnyway = () => {
     llmWarningDismissed.current = true;
@@ -711,6 +735,23 @@ export function App() {
               aria-label="Dismiss"
             >
               ×
+            </button>
+          </div>
+        )}
+        {missingItemCount > 0 && (
+          <div
+            role="status"
+            className="flex items-center justify-center gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800"
+          >
+            <span>
+              {missingItemCount} of {mappingState.totalItems} items have no results yet.
+              {mappingState.batchLoadingError && ` The last request failed: ${mappingState.batchLoadingError}`}
+            </span>
+            <button
+              onClick={handleLoadMissing}
+              className="shrink-0 rounded border border-amber-300 px-2 py-1 font-medium hover:bg-amber-100"
+            >
+              Load missing items
             </button>
           </div>
         )}
@@ -872,12 +913,28 @@ export function App() {
         ) : (
           <div className="flex flex-1 items-center justify-center">
             <div className="text-center">
-              <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-2 border-gray-300 border-t-blue-600" />
-              <p className="text-sm text-gray-500">
-                Loading FOLIO ontology and searching for candidates...
-              </p>
+              {mappingState.isLoadingCandidates ? (
+                <>
+                  <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-2 border-gray-300 border-t-blue-600" />
+                  <p className="text-sm text-gray-500">
+                    Loading FOLIO ontology and searching for candidates...
+                  </p>
+                </>
+              ) : (
+                <p className="text-sm text-gray-700" role="alert">
+                  The search did not finish. Your items are still here.
+                </p>
+              )}
               {mappingState.error && (
                 <p className="mt-2 text-sm text-red-600">{mappingState.error}</p>
+              )}
+              {!mappingState.isLoadingCandidates && parseResult && (
+                <button
+                  onClick={() => void startSearch()}
+                  className="mr-2 mt-4 rounded bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-700"
+                >
+                  Try again
+                </button>
               )}
               <button
                 onClick={() => {

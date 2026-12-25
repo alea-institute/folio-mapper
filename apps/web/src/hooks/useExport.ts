@@ -42,7 +42,24 @@ function buildExportRows(): ExportRow[] {
   if (!mapping.mappingResponse) return [];
 
   const rows: ExportRow[] = [];
-  for (const item of mapping.mappingResponse.items) {
+  const { items } = mapping.mappingResponse;
+  const parseItems = input.parseResult?.items ?? [];
+  for (let index = 0; index < Math.max(items.length, parseItems.length); index++) {
+    const item = items[index];
+    if (!item) {
+      // No results yet. The row still belongs in the export, without a mapping.
+      if (parseItems[index]) {
+        rows.push({
+          item_index: index,
+          source_text: parseItems[index].text,
+          ancestry: parseItems[index].ancestry || [],
+          selected_concepts: [],
+          note: mapping.notes[index] || null,
+          status: mapping.nodeStatuses[index] || 'pending',
+        });
+      }
+      continue;
+    }
     const selectedHashes = mapping.selections[item.item_index] || [];
     const parseItem = input.parseResult?.items[item.item_index];
 

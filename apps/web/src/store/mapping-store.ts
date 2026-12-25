@@ -228,11 +228,13 @@ export const useMappingStore = create<MappingState>()(
         }),
 
       nextItem: () => {
-        const { currentItemIndex, totalItems, nodeStatuses, statusFilter, selections } = get();
-        // Mark current as completed if pending
+        const { currentItemIndex, totalItems, nodeStatuses, statusFilter, selections, mappingResponse } = get();
+        // Mark current as completed if pending. An item without results has shown
+        // the user nothing to complete.
         const currentStatus = nodeStatuses[currentItemIndex];
         const updatedStatuses = { ...nodeStatuses };
-        if (!currentStatus || currentStatus === 'pending') {
+        const isLoaded = !mappingResponse || Boolean(mappingResponse.items[currentItemIndex]);
+        if (isLoaded && (!currentStatus || currentStatus === 'pending')) {
           updatedStatuses[currentItemIndex] = 'completed';
         }
 

@@ -197,6 +197,44 @@ export function useMapping() {
     [startMapping, appendMappingItems, setBatchLoading, setPipelineMetadata, setPipelineEnhancing, setLoadingCandidates, setError, cancelBatchLoading],
   );
 
+  /**
+   * Load every item that has no results, after a failed request or a visit that
+   * ended early. One bad row must not hold back the others, so it goes on after
+   * a failure, but it stops when the server looks unreachable.
+   */
+  const loadMissingItems = useCallback(
+    async (items: ParseItem[], mandatoryBranches?: string[], llmConfig?: PipelineRequestConfig | null) => {
+      cancelBatchLoading();
+      const loaded = useMappingStore.getState().mappingResponse?.items ?? [];
+      const missing = items.filter((item) => !loaded[item.index]);
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setBatchLoading(true);
+
+      let failure: string | undefined;
+      let failuresInARow = 0;
+      let offset = 0;
+      for (let step = 0; offset < missing.length && failuresInARow < 3; step++) {
+        const size = BATCH_SEQUENCE[Math.min(step, BATCH_SEQUENCE.length - 1)];
+        const batch = missing.slice(offset, offset + size);
+        offset += size;
+        try {
+          const response = await fetchCandidates(batch, 0, 10, mandatoryBranches, llmConfig);
+          if (controller.signal.aborted) return;
+          appendMappingItems(response.items);
+          failuresInARow = 0;
+        } catch (err) {
+          if (controller.signal.aborted) return;
+          failuresInARow++;
+          failure = err instanceof Error ? err.message : 'Failed to load candidates';
+        }
+      }
+      setBatchLoading(false, failure);
+      abortRef.current = null;
+    },
+    [appendMappingItems, setBatchLoading, cancelBatchLoading],
+  );
+
   const loadMandatoryFallback = useCallback(
     async (
       itemIndex: number,
@@ -242,5 +280,5 @@ export function useMapping() {
     [mergeSearchResults],
   );
 
-  return { loadCandidates, loadPipelineCandidates, loadMandatoryFallback, searchCandidates, cancelBatchLoading };
+  return { loadCandidates, loadPipelineCandidates, loadMissingItems, loadMandatoryFallback, searchCandidates, cancelBatchLoading };
 }
