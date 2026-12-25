@@ -98,6 +98,7 @@ export function ProviderCard({
             checked={isActive}
             onChange={() => onSelect(meta.type)}
             className="h-4 w-4 text-blue-600"
+            aria-label={meta.displayName}
           />
         </label>
 
@@ -160,6 +161,7 @@ export function ProviderCard({
                         })
                       }
                       placeholder={`Enter ${meta.displayName} API key`}
+                      aria-label={`${meta.displayName} API key`}
                       className="flex-1 rounded border border-gray-300 px-2 py-1 text-sm focus:border-blue-400 focus:outline-none"
                     />
                     {config.apiKey && (
@@ -245,6 +247,7 @@ export function ProviderCard({
                   })
                 }
                 placeholder={meta.defaultBaseUrl}
+                aria-label={`${meta.displayName} URL`}
                 className="flex-1 rounded border border-gray-300 px-2 py-1 text-sm focus:border-blue-400 focus:outline-none"
               />
             </div>
@@ -256,6 +259,7 @@ export function ProviderCard({
             <select
               value={config.model || ''}
               onChange={(e) => onUpdateConfig(meta.type, { model: e.target.value })}
+              aria-label={`${meta.displayName} model`}
               className="flex-1 rounded border border-gray-300 px-2 py-1 text-sm focus:border-blue-400 focus:outline-none"
             >
               {config.model && models.length === 0 && (
@@ -279,6 +283,7 @@ export function ProviderCard({
               disabled={isLoadingModels}
               className="rounded bg-gray-100 px-2 py-1 text-xs text-gray-600 hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-50"
               title="Refresh models"
+              aria-label={`Refresh ${meta.displayName} models`}
             >
               {isLoadingModels ? '...' : '↻'}
             </button>

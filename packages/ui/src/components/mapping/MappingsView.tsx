@@ -112,6 +112,8 @@ function OutputNodeComponent({
             type="button"
             onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }}
             className="shrink-0 text-xs text-gray-400"
+            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${node.label}`}
+            aria-expanded={expanded}
           >
             {expanded ? '\u25BC' : '\u25B6'}
           </button>
@@ -150,6 +152,8 @@ function OutputNodeComponent({
             type="button"
             onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }}
             className="shrink-0 text-xs text-gray-400"
+            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${node.label}`}
+            aria-expanded={expanded}
           >
             {expanded ? '\u25BC' : '\u25B6'}
           </button>
@@ -217,6 +221,8 @@ function InputTreeNode({
               e.stopPropagation();
               setExpanded(!expanded);
             }}
+            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${node.label}`}
+            aria-expanded={expanded}
           >
             {expanded ? '\u25BC' : '\u25B6'}
           </button>

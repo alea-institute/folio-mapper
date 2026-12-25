@@ -161,6 +161,7 @@ export function MappingToolbar({
             onClick={onShowShortcuts}
             className="rounded border border-gray-300 px-2 py-1 text-xs font-medium text-gray-500 hover:bg-gray-50"
             title="Keyboard shortcuts (?)"
+            aria-label="Keyboard shortcuts"
           >
             ?
           </button>
