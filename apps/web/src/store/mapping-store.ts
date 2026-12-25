@@ -67,12 +67,12 @@ interface MappingState {
   // Progressive batch loading
   loadedItemCount: number;
   isBatchLoading: boolean;
+  /** Items that the last run left without the model's check. */
+  uncheckedItemCount: number;
   batchLoadingError: string | null;
 
   // LLM enhancement state (symbolic results shown, pipeline enhancing in background)
   isPipelineEnhancing: boolean;
-  /** Items that the last run left without the model's check. */
-  uncheckedItemCount: number;
 
   // FOLIO loading state
   folioStatus: FolioStatus;
@@ -114,7 +114,6 @@ interface MappingState {
   appendMappingItems: (newItems: ItemMappingResult[], pipelineMetadata?: PipelineItemMetadata[]) => void;
   setBatchLoading: (loading: boolean, error?: string | null) => void;
   setPipelineEnhancing: (enhancing: boolean) => void;
-  setUncheckedItemCount: (count: number) => void;
   resetMapping: () => void;
 }
 
@@ -218,9 +217,9 @@ export const useMappingStore = create<MappingState>()(
       searchFilterHashes: null,
       loadedItemCount: 0,
       isBatchLoading: false,
+      uncheckedItemCount: 0,
       batchLoadingError: null,
       isPipelineEnhancing: false,
-      uncheckedItemCount: 0,
       folioStatus: { loaded: false, concept_count: 0, loading: false, error: null },
       isLoadingCandidates: false,
       error: null,
@@ -679,8 +678,6 @@ export const useMappingStore = create<MappingState>()(
           batchLoadingError: error ?? null,
         });
       },
-
-      setUncheckedItemCount: (count) => set({ uncheckedItemCount: count }),
 
       setPipelineEnhancing: (enhancing) => {
         set({ isPipelineEnhancing: enhancing });

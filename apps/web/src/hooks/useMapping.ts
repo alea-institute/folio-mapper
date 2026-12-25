@@ -41,7 +41,6 @@ export function useMapping() {
     setBatchLoading,
     setPipelineMetadata,
     setPipelineEnhancing,
-    setUncheckedItemCount,
     setLoadingCandidates,
     setError,
     mergeFallbackResults,
@@ -198,9 +197,9 @@ export function useMapping() {
             useLLMStore.getState().setConnectionStatus(llmConfig.provider as LLMProviderType, 'invalid');
             break;
           }
-          appendMappingItems(response.mapping.items, response.pipeline_metadata);
           checkedItems += batch.length;
           failedInARow = 0;
+          appendMappingItems(response.mapping.items, response.pipeline_metadata);
           if (pipelineOffset === 0) {
             setPipelineMetadata(response.pipeline_metadata);
           }
@@ -218,7 +217,9 @@ export function useMapping() {
         pipelineOffset += size;
         pipelineStep++;
       }
-      if (!controller.signal.aborted) setUncheckedItemCount(items.length - checkedItems);
+      if (!controller.signal.aborted) {
+        useMappingStore.setState({ uncheckedItemCount: items.length - checkedItems });
+      }
       // A list too short for the check above still has to report the failure.
       if (!controller.signal.aborted && unanswered > 0 && !everAnswered) {
         useLLMStore.getState().setConnectionStatus(llmConfig.provider as LLMProviderType, 'invalid');
@@ -229,7 +230,7 @@ export function useMapping() {
         abortRef.current = null;
       }
     },
-    [startMapping, appendMappingItems, setBatchLoading, setPipelineMetadata, setPipelineEnhancing, setUncheckedItemCount, setLoadingCandidates, setError, cancelBatchLoading],
+    [startMapping, appendMappingItems, setBatchLoading, setPipelineMetadata, setPipelineEnhancing, setLoadingCandidates, setError, cancelBatchLoading],
   );
 
   const loadMandatoryFallback = useCallback(

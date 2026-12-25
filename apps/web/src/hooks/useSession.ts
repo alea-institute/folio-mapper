@@ -63,7 +63,6 @@ export function loadSessionFromObject(data: unknown): SessionFile | null {
     mappingStore.setMappingResponse(session.mapping_response);
 
     useMappingStore.setState({
-      uncheckedItemCount: 0,
       currentItemIndex: session.current_position,
       selections: session.selections ?? {},
       nodeStatuses: session.node_statuses ?? {},
@@ -76,6 +75,7 @@ export function loadSessionFromObject(data: unknown): SessionFile | null {
       pipelineMetadata: session.pipeline_metadata ?? null,
       suggestionQueue: session.suggestion_queue ?? [],
       reviewQueue: session.review_queue ?? [],
+      uncheckedItemCount: 0,
     });
   }
 
