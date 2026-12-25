@@ -6,6 +6,7 @@ import { activeTabId, useMappingStore } from '../store/mapping-store';
 import { useLLMStore } from '../store/llm-store';
 import {
   PLACEHOLDER_TAB_ID,
+  createTabId,
   tabIdentity,
   mappingKeyFor,
   inputKeyFor,
@@ -42,7 +43,7 @@ function registerCopy(source: SessionRecord, newTabId: string): void {
  */
 function leaveSharedSession(tabId: string): void {
   const source = readRegistry().find((r) => r.tabId === tabId);
-  const newTabId = crypto.randomUUID();
+  const newTabId = createTabId();
   setActiveSession(newTabId);
   if (source) registerCopy(source, newTabId);
   // An empty update makes both stores save under the new keys.
@@ -59,7 +60,7 @@ function leaveSharedSession(tabId: string): void {
  * earlier version left under those keys moves to the new identity.
  */
 function claimIdentity(): void {
-  const tabId = crypto.randomUUID();
+  const tabId = createTabId();
   const newKeys = [mappingKeyFor(tabId), inputKeyFor(tabId)];
   const data = PLACEHOLDER_KEYS.map((key) => localStorage.getItem(key));
   // removeItem also cancels a write to the placeholder that is still waiting.
@@ -108,9 +109,8 @@ function adoptSession(srcTabId: string): void {
   flushSessionStorage();
 
   const source = readRegistry().find((r) => r.tabId === srcTabId);
-  const newTabId = crypto.randomUUID();
+  const newTabId = createTabId();
   copySessionData(srcTabId, newTabId);
-  if (source) registerCopy(source, newTabId);
 
   // Clear any pre-resolve placeholder sink left from the D-07 fallback path.
   PLACEHOLDER_KEYS.forEach((key) => localStorage.removeItem(key));
@@ -121,6 +121,8 @@ function adoptSession(srcTabId: string): void {
     useMappingStore.getState().resetMapping();
   }
   if (localStorage.getItem(inputKeyFor(newTabId)) === null) useInputStore.getState().reset();
+  // After the resets above, which would otherwise mark the copy as other work.
+  if (source) registerCopy(source, newTabId);
   void Promise.all([
     useMappingStore.persist.rehydrate(),
     useInputStore.persist.rehydrate(),

@@ -17,7 +17,7 @@ import { computeScoreCutoff } from '@folio-mapper/core';
 import { createSessionStorage } from './session-storage';
 import { MAPPING_KEY, tabIdentity, PLACEHOLDER_TAB_ID, tabIdFromMappingKey } from './tab-identity';
 import { useInputStore } from './input-store';
-import { deleteFromRegistry, upsertRegistry, readRegistry, type SessionRecord } from './session-registry';
+import { deleteFromRegistry, forgetCopySource, upsertRegistry, readRegistry, type SessionRecord } from './session-registry';
 
 interface MappingState {
   // Data
@@ -151,6 +151,8 @@ function matchesFilter(
   return status === 'pending' && (selections[index]?.length ?? 0) === 0;
 }
 
+const forgetSource = () => forgetCopySource(useMappingStore.persist.getOptions().name);
+
 const sessionStorageAdapter = createSessionStorage<Partial<MappingState>>({
   onWrite: (name: string) => {
     // CR-01/CR-02: derive the ACTIVE tabId from the live persist key, NOT the
@@ -229,11 +231,13 @@ export const useMappingStore = create<MappingState>()(
       isLoadingCandidates: false,
       error: null,
 
-      setMappingResponse: (response) =>
+      setMappingResponse: (response) => {
+        forgetSource();
         set({
           mappingResponse: response,
           totalItems: response.total_items,
-        }),
+        });
+      },
 
       nextItem: () => {
         const { currentItemIndex, totalItems, nodeStatuses, statusFilter, selections } = get();
@@ -567,6 +571,7 @@ export const useMappingStore = create<MappingState>()(
       clearReviewQueue: () => set({ reviewQueue: [] }),
 
       startMapping: (response, fullItemCount?) => {
+        forgetSource();
         const { inputBranchStates, branchSortMode, customBranchOrder, defaultTopN } = get();
 
         const totalCount = fullItemCount ?? response.total_items;
@@ -687,7 +692,8 @@ export const useMappingStore = create<MappingState>()(
         set({ isPipelineEnhancing: enhancing });
       },
 
-      resetMapping: () =>
+      resetMapping: () => {
+        forgetSource();
         set({
           mappingResponse: null,
           currentItemIndex: 0,
@@ -712,7 +718,8 @@ export const useMappingStore = create<MappingState>()(
           isPipelineEnhancing: false,
           isLoadingCandidates: false,
           error: null,
-        }),
+        });
+      },
     }),
     {
       name: MAPPING_KEY,
