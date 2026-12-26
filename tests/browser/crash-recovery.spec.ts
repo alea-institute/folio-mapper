@@ -131,3 +131,39 @@ test('a session comes back although it fits only after another one has shrunk', 
   // The app may already have resumed it, which moves it to another key.
   await expect.poll(() => next.evaluate(() => Object.values(localStorage).some((value) => value.includes('aaaa')))).toBe(true);
 });
+
+test('a backup that does not fit leaves the saved sessions alone', async ({ session }) => {
+  const { page } = session;
+  await session.visit();
+  await page.waitForTimeout(1500);
+  await page.goto('about:blank');
+  const next = await session.context.newPage();
+  await next.route(ORIGIN + '/seed', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+  await next.goto(ORIGIN + '/seed');
+  await next.evaluate(async () => {
+    const key = (id: string) => `folio-mapper-session-${id}`;
+    const input = (text: string) => JSON.stringify({ state: { textInput: text }, version: 0 });
+    const list = (...ids: string[]) =>
+      JSON.stringify(ids.map((tabId) => ({ tabId, updatedAt: '2026-01-01T00:00:00Z', totalNodes: 1 })));
+    localStorage.clear();
+    localStorage.setItem(key('b-input'), input('b'.repeat(2_400_000)));
+    localStorage.setItem(key('registry'), list('b'));
+
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open('folio-mapper-backup', 1);
+      request.onsuccess = () => resolve(request.result);
+    });
+    const transaction = db.transaction('sessions', 'readwrite');
+    const store = transaction.objectStore('sessions');
+    store.clear();
+    store.put(input('a'.repeat(3_000_000)), key('a-input'));
+    store.put(input('b'.repeat(2_600_000)), key('b-input'));
+    store.put(list('a', 'b'), key('registry'));
+    store.put(99, 'folio-mapper-backup-count');
+    await new Promise((resolve) => { transaction.oncomplete = resolve; });
+    db.close();
+  });
+  await next.goto(ORIGIN);
+  await expect(items(next)).toBeVisible();
+  expect(await next.evaluate(() => Object.values(localStorage).some((value) => value.includes('bbbb')))).toBe(true);
+});
