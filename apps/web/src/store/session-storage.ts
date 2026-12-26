@@ -282,6 +282,7 @@ function sameFields(a: object, b: object): boolean {
 const flushers: (() => void)[] = [];
 const discarders: (() => void)[] = [];
 const retriers: (() => void)[] = [];
+const completers: ((savedName: string) => void)[] = [];
 const failedKeys = new Set<string>();
 
 /** Save every unsaved change now, instead of at the next interval. */
@@ -307,6 +308,9 @@ if (typeof window !== 'undefined') {
   });
 }
 
+/** What the keys of a session's two parts share. */
+const sessionOf = (name: string) => name.replace(/-(?:mapping|input)$/, '');
+
 function reportSave(name: string, saved: boolean): void {
   if (saved) failedKeys.delete(name);
   else failedKeys.add(name);
@@ -328,7 +332,7 @@ export function createSessionStorage<S extends object>(opts?: {
   onWrite?: (name: string) => void;
 }): PersistStorage<S> {
   const pending = new Map<string, StorageValue<S>>();
-  const saved = new Map<string, S>();
+  const saved = new Map<string, StorageValue<S>>();
   const unreadable = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let wait = MIN_WAIT_MS;
@@ -352,10 +356,12 @@ export function createSessionStorage<S extends object>(opts?: {
     }
     // A background save can end after a newer change, which still has to be saved.
     if (pending.get(name) === value) pending.delete(name);
-    saved.set(name, value.state);
+    saved.set(name, value);
     reportSave(name, true);
     opts?.onWrite?.(name);
     backUpSoon();
+    // Saving an empty session deletes it, and then nothing is left to complete.
+    if (localStorage.getItem(name) !== null) completers.forEach((complete) => complete(name));
     // What fits here may also leave room for a part that did not fit before.
     retryFailedSaves();
   };
@@ -382,6 +388,15 @@ export function createSessionStorage<S extends object>(opts?: {
   retriers.push(() => {
     if (![...pending.keys()].some((name) => failedKeys.has(name)) || work.length > 0) return;
     schedule(wait);
+  });
+  // Another tab can delete a session that is open here. The next save brings it back,
+  // and it needs both parts, not only the one that has changed.
+  completers.push((savedName) => {
+    for (const [name, value] of saved) {
+      if (sessionOf(name) !== sessionOf(savedName) || pending.has(name) || localStorage.getItem(name) !== null) continue;
+      pending.set(name, value);
+      write(name, value, serialize(value));
+    }
   });
   discarders.push(() => {
     stop();
@@ -434,14 +449,14 @@ export function createSessionStorage<S extends object>(opts?: {
         return null;
       }
       unreadable.delete(name);
-      saved.set(name, value.state);
+      saved.set(name, value);
       return value;
     },
 
     setItem(name, value) {
       if (unreadable.has(name)) return;
-      const latest = pending.get(name)?.state ?? saved.get(name);
-      if (latest && sameFields(latest, value.state)) return;
+      const latest = pending.get(name) ?? saved.get(name);
+      if (latest && sameFields(latest.state, value.state)) return;
       pending.set(name, value);
       if (!timer || retrying) schedule(wait);
     },

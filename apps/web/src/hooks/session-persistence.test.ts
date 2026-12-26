@@ -324,6 +324,27 @@ describe('autosave', () => {
     expect(useSaveStatus.getState().failed).toBe(false);
   });
 
+  it('saves both parts of a session that another tab has deleted', async () => {
+    const tab = await openTab();
+    tab.input.getState().setTextInput('Contract Law');
+    tab.mapping.getState().startMapping(response(2), 2);
+    saveInterval();
+    const keys = () => [...local.data.keys()].filter((key) => /-(mapping|input)$/.test(key)).sort();
+    const before = keys();
+    expect(before).toHaveLength(2);
+
+    // Another tab deletes it. Without a change here, it stays deleted.
+    (await import('../store/session-registry')).deleteFromRegistry(registry()[0].tabId);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(keys()).toEqual([]);
+
+    tab.mapping.getState().setNote(0, 'still at work');
+    saveInterval();
+    expect(keys()).toEqual(before);
+    expect(local.getItem(before[0])).toContain('Contract Law');
+    expect(registry()).toMatchObject([{ totalNodes: 2, sourceFile: 'Pasted text' }]);
+  });
+
   it('saves what did not fit once there is room, without a new edit of it', async () => {
     const tab = await openTab();
     const { useSaveStatus } = await import('../store/session-storage');
