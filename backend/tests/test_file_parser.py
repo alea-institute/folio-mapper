@@ -714,6 +714,34 @@ def test_indentation_is_read_beside_a_title_headers_and_hidden_columns():
     assert (leads.format, leads.indented) == ("flat", False)
 
 
+LEADS = ["A. Lee", "B. Kim", "C. Roe", "D. Poe", "E. Fox", "F. Orr"]
+
+
+def test_the_first_parent_of_an_indented_table_is_no_column_name():
+    rows = [list(row) for row in zip(OUTLINE, LEADS)]
+    result = parse_file(_indented_workbook(rows, [0, 1, 1, 2, 0, 1]), "list.xlsx")
+
+    assert [(item.text, item.ancestry) for item in result.items] == list(zip(OUTLINE, ANCESTRY))
+    assert (result.headers, result.indented) == (None, True)
+
+
+@pytest.mark.parametrize("indents", [[0, 0, 1, 1, 2, 0, 1], [2, 0, 1, 1, 2, 0, 1], [0, 1, 2, 2, 3, 1, 2]])
+def test_an_indented_table_keeps_its_column_names(indents):
+    rows = [["Practice", "Lead"], *(list(row) for row in zip(OUTLINE, LEADS))]
+    result = parse_file(_indented_workbook(rows, indents), "list.xlsx")
+
+    assert [(item.text, item.ancestry) for item in result.items] == list(zip(OUTLINE, ANCESTRY))
+    assert (result.headers, result.indented) == (["Practice", "Lead"], True)
+
+
+def test_items_that_all_stand_below_the_column_name_have_no_levels():
+    rows = [["Practice", "Lead"], *(list(row) for row in zip(OUTLINE, LEADS))]
+    result = parse_file(_indented_workbook(rows, [0, 1, 1, 1, 1, 1, 1]), "list.xlsx")
+
+    assert [item.text for item in result.items] == OUTLINE
+    assert (result.headers, result.indented) == (["Practice", "Lead"], False)
+
+
 @pytest.mark.parametrize("indents", [[1, 1, 1, 1, 1, 1], [2, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]])
 def test_indentation_without_levels_keeps_a_flat_list(indents):
     result = parse_file(_indented_workbook([[label] for label in OUTLINE], indents), "list.xlsx")

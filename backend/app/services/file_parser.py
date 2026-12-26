@@ -197,6 +197,14 @@ def parse_tabular(
     if indents is not None and label_column is not None:
         # Headers and blank rows come off the top only, so the last rows still match.
         indented = _indented_outline(data_rows, indents[len(indents) - len(data_rows) :], label_column)
+        if indented is None and infer_headers and headers is not None:
+            # Rows that open with a child, as in "Litigation" and then an indented
+            # "Appeals", have lost their parent to the column names.
+            with_first = _indented_outline(
+                detection_rows, indents[len(indents) - len(detection_rows) :], label_column
+            )
+            if with_first is not None and any(len(row) == len(with_first[0]) for row in with_first[1:]):
+                indented, headers, data_rows = with_first, None, detection_rows
         if indented is not None:
             result = parse_hierarchical(indented, headers=headers, filename=filename)
             result.raw_preview = rows[:5]
