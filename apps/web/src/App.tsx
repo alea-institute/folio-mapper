@@ -86,6 +86,7 @@ export function App() {
     treatAsFlatList,
     includeHeaderRow,
     includeTitle,
+    leaveOutHeader,
     setScreen,
     reset: resetInput,
   } = useInputStore();
@@ -1209,6 +1210,7 @@ export function App() {
             onTreatAsFlat={treatAsFlatList}
             onIncludeHeaderRow={includeHeaderRow}
             onIncludeTitle={includeTitle}
+            onLeaveOutHeader={leaveOutHeader}
             onChooseColumn={canReadAgain ? handleChooseColumn : undefined}
             onChooseSheet={
               canReadAgain && selectedFile

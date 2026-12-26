@@ -22,6 +22,8 @@ interface InputState {
   goToInput: () => void;
   treatAsFlatList: () => void;
   includeHeaderRow: () => void;
+  /** Turns the first item into a column name. `includeHeaderRow` brings it back. */
+  leaveOutHeader: () => void;
   includeTitle: () => void;
   reset: () => void;
 }
@@ -93,12 +95,22 @@ export const useInputStore = create<InputState>()(
         const { parseResult } = get();
         const headers = parseResult?.headers;
         const text = headers?.[parseResult?.label_column ?? 0] || headers?.find(Boolean);
-        if (!parseResult || parseResult.format !== 'flat' || !text) return;
+        if (!parseResult || parseResult.format === 'hierarchical' || !text) return;
 
         // The header row stands below the title.
         const at = parseResult.title_is_item ? 1 : 0;
         const items = insertItem(parseResult.items, at, text);
         set({ parseResult: { ...parseResult, headers: null, items, total_items: items.length } });
+      },
+
+      leaveOutHeader: () => {
+        const { parseResult } = get();
+        if (!parseResult || parseResult.format === 'hierarchical' || parseResult.headers) return;
+        const [first, ...rest] = parseResult.items;
+        if (rest.length === 0) return;
+
+        const items = rest.map((item, index) => ({ ...item, index }));
+        set({ parseResult: { ...parseResult, headers: [first.text], items, total_items: items.length } });
       },
 
       includeTitle: () => {

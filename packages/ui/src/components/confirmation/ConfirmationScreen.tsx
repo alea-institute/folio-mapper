@@ -10,6 +10,8 @@ interface ConfirmationScreenProps {
   /** Turns the row that was read as column names into the first item. */
   onIncludeHeaderRow?: () => void;
   onIncludeTitle?: () => void;
+  /** Turns the first item into a column name. A one-column list does not tell the two apart. */
+  onLeaveOutHeader?: () => void;
   /** Reads the list again with the items in another column. Absent once the source is gone. */
   onChooseColumn?: (column: number) => void;
   /** Reads the list again from another sheet. Absent once the file is gone. */
@@ -32,6 +34,7 @@ export function ConfirmationScreen({
   onTreatAsFlat,
   onIncludeHeaderRow,
   onIncludeTitle,
+  onLeaveOutHeader,
   onChooseColumn,
   onChooseSheet,
   isLoading,
@@ -105,7 +108,7 @@ export function ConfirmationScreen({
             {result.format === 'hierarchical' &&
               '. If it is an item, add a row of column names above it and load the list again.'}
           </p>
-          {result.format === 'flat' && onIncludeHeaderRow && (
+          {result.format !== 'hierarchical' && onIncludeHeaderRow && (
             <button
               type="button"
               className="shrink-0 rounded border border-gray-300 bg-white px-2 py-1 font-medium hover:bg-gray-100 disabled:opacity-50"
@@ -158,7 +161,13 @@ export function ConfirmationScreen({
             onTreatAsFlat={onTreatAsFlat}
           />
         ) : (
-          <FlatConfirmation items={result.items} totalItems={result.total_items} />
+          <FlatConfirmation
+            items={result.items}
+            totalItems={result.total_items}
+            onLeaveOutHeader={
+              result.headers || result.title_is_item || result.items.length < 2 ? undefined : onLeaveOutHeader
+            }
+          />
         )}
       </div>
 
