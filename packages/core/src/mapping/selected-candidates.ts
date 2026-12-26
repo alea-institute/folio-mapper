@@ -1,4 +1,5 @@
 import type { FolioCandidate, ItemMappingResult } from '../folio/types';
+import type { BranchState } from './types';
 
 /**
  * The concepts selected for an item, in the order of its results.
@@ -6,14 +7,20 @@ import type { FolioCandidate, ItemMappingResult } from '../folio/types';
  * The candidate tree also offers the parents of each candidate. A selected
  * parent is not a candidate itself, so it is read from a candidate's path. It
  * is marked as chosen by hand, because nothing scored it.
+ *
+ * With `branchStates`, the concepts of an excluded branch are left out. They stay
+ * selected, so they come back when the user includes the branch again.
  */
 export function selectedCandidates(
   item: ItemMappingResult | null | undefined,
   selected: string[],
+  branchStates: Record<string, BranchState> = {},
 ): FolioCandidate[] {
   if (!item) return [];
   const missing = new Set(selected);
-  const candidates = item.branch_groups.flatMap((group) => group.candidates);
+  const candidates = item.branch_groups
+    .filter((group) => branchStates[group.branch] !== 'excluded')
+    .flatMap((group) => group.candidates);
   // An older session can hold one concept in two branches. It counts once.
   const found = candidates.filter((c) => missing.delete(c.iri_hash));
 
