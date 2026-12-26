@@ -63,8 +63,8 @@ export function useMapping() {
     setLoadingCandidates(false);
   }, [setBatchLoading, setPipelineEnhancing, setLoadingCandidates]);
 
-  // A fallback or a search runs beside the batches. Its answer names only a row
-  // number, which means another item once another list takes the place of this one.
+  // A search runs beside the batches. Its answer names only a row number, which
+  // means another item once another list takes the place of this one.
   const listRef = useRef(0);
   /** Stop everything that is still on its way for the current list. */
   const cancelBatchLoading = useCallback(() => {
@@ -338,14 +338,16 @@ export function useMapping() {
 
       if (mandatoryWithNoCandidates.length === 0) return [];
 
-      const list = listRef.current;
       const response = await fetchMandatoryFallback(
         itemText,
         itemIndex,
         mandatoryWithNoCandidates,
         llmConfig,
       );
-      if (list !== listRef.current) return [];
+      // The answer belongs to the item's text. It still fits when the user searches the
+      // same list again, and no second request asks for it then.
+      const row = useMappingStore.getState().mappingResponse?.items[response.item_index];
+      if (row?.item_text !== itemText) return [];
       mergeFallbackResults(response.item_index, response.fallback_results);
       const found = response.fallback_results.filter((r) => r.candidates.length > 0);
       return mandatoryWithNoCandidates.filter((b) => !found.some((r) => r.branch === b));
