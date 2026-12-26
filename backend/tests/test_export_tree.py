@@ -17,6 +17,7 @@ from app.models.export_models import (
     HierarchyPathEntryDict,
 )
 from app.services.branch_sort import DEFAULT_BRANCH_ORDER, sort_branches
+from app.services.export_interactive_html import _build_mapping_data
 from app.services.export_service import generate_html
 from app.services.export_tree_html import generate_tree_html_section
 
@@ -530,3 +531,53 @@ def test_html_export_without_any_section_shows_the_table():
     options = _make_options(format="html", include_tree_section=False, include_table_section=False)
     text = generate_html(_make_request(options=options)).decode("utf-8")
     assert '<div id="table-section">' in text
+
+
+# --- Two concepts with one label ---
+
+
+def _two_cities() -> list[ExportConcept]:
+    """FOLIO holds eight pairs of siblings that share a label, such as "Sofia"."""
+    region = {"label": "Bulgaria", "iri_hash": "RBulgaria"}
+    return [
+        _make_concept(
+            label="Sofia",
+            iri_hash=iri_hash,
+            branch="Location",
+            hierarchy_path=["Location", "Bulgaria", "Sofia"],
+            hierarchy_path_entries=[
+                {"label": "Location", "iri_hash": "RLocation"},
+                region,
+                {"label": "Sofia", "iri_hash": iri_hash},
+            ],
+        )
+        for iri_hash in ("RSofiaCity", "RSofiaProvince")
+    ]
+
+
+def test_the_tree_shows_both_concepts_that_share_a_label():
+    html = generate_tree_html_section([{
+        "branch": "Location",
+        "branch_color": "#000000",
+        "concepts": [concept.model_dump() for concept in _two_cities()],
+    }])
+    leaves = re.findall(r'class="tree-node tree-leaf"[^>]*data-iri="([^"]+)"', html)
+    assert leaves == ["RSofiaCity", "RSofiaProvince"]
+
+
+def test_the_interactive_view_tells_concepts_with_one_label_apart():
+    row = ExportRow(item_index=0, source_text="Sofia", ancestry=[], selected_concepts=_two_cities(),
+                    note=None, status="completed")
+    request = ExportRequest(rows=[row], options=ExportOptions(format="html"), source_file=None,
+                            session_created=None)
+    keys = [c["path_keys"] for c in _build_mapping_data(request)["0"]]
+    assert keys == [["RLocation", "RBulgaria", "RSofiaCity"], ["RLocation", "RBulgaria", "RSofiaProvince"]]
+
+
+def test_the_interactive_view_keeps_the_path_without_the_ontology():
+    concept = _two_cities()[0].model_copy(update={"hierarchy_path_entries": []})
+    row = ExportRow(item_index=0, source_text="Sofia", ancestry=[], selected_concepts=[concept],
+                    note=None, status="completed")
+    request = ExportRequest(rows=[row], options=ExportOptions(format="html"), source_file=None,
+                            session_created=None)
+    assert _build_mapping_data(request)["0"][0]["path_keys"] == ["Location", "Bulgaria", "Sofia"]

@@ -35,6 +35,16 @@ def _build_mapping_data(request: ExportRequest) -> dict[str, list[dict]]:
     for row in request.rows:
         concepts = []
         for concept in row.selected_concepts:
+            # The view places a concept below its branch. A branch that was mapped
+            # itself, or a concept without a path, needs a place there as well.
+            labels = (
+                concept.hierarchy_path
+                if len(concept.hierarchy_path) > 1
+                else [concept.branch, concept.label]
+            )
+            # Two concepts below the same parent can have the same label, so the view
+            # tells them apart by hash. Without the ontology, only the labels exist.
+            hashes = [entry.iri_hash for entry in concept.hierarchy_path_entries]
             concepts.append({
                 "iri_hash": concept.iri_hash,
                 "label": concept.label,
@@ -45,13 +55,8 @@ def _build_mapping_data(request: ExportRequest) -> dict[str, list[dict]]:
                 "definition": concept.definition or "",
                 "alternative_labels": concept.alternative_labels,
                 "examples": concept.examples,
-                # The view places a concept below its branch. A branch that was mapped
-                # itself, or a concept without a path, needs a place there as well.
-                "hierarchy_path": (
-                    concept.hierarchy_path
-                    if len(concept.hierarchy_path) > 1
-                    else [concept.branch, concept.label]
-                ),
+                "hierarchy_path": labels,
+                "path_keys": hashes if len(hashes) == len(labels) else labels,
             })
         mapping[str(row.item_index)] = concepts
     return mapping
@@ -568,17 +573,17 @@ def generate_interactive_html(request: ExportRequest) -> str:
     var roots = [];
     for (var i = 0; i < concepts.length; i++) {{
       var c = concepts[i];
-      var segments = (c.hierarchy_path || []).slice(1);
-      if (segments.length === 0) continue;
+      var segments = c.hierarchy_path.slice(1);
       var siblings = roots;
       for (var s = 0; s < segments.length; s++) {{
         var seg = segments[s];
+        var key = c.path_keys[s + 1];
         var found = null;
         for (var f = 0; f < siblings.length; f++) {{
-          if (siblings[f].label === seg) {{ found = siblings[f]; break; }}
+          if (siblings[f].key === key) {{ found = siblings[f]; break; }}
         }}
         if (!found) {{
-          found = {{ label: seg, concept: null, children: [] }};
+          found = {{ label: seg, key: key, concept: null, children: [] }};
           siblings.push(found);
         }}
         if (s === segments.length - 1) found.concept = c;

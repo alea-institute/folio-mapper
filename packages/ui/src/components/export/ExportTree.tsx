@@ -36,7 +36,7 @@ function buildHierarchyTree(concepts: ExportTreeConcept[]): HierarchyNode[] {
     let siblings = roots;
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i];
-      let node = siblings.find((n) => n.label === seg.label);
+      let node = siblings.find((n) => n.iriHash === seg.iri_hash);
       if (!node) {
         node = { label: seg.label, iriHash: seg.iri_hash, concept: null, children: [] };
         siblings.push(node);
@@ -221,7 +221,7 @@ export function ExportTree({
                   ) : (
                     tree.map((node) => (
                       <ExportTreeNode
-                        key={node.label}
+                        key={node.iriHash}
                         node={node}
                         pathKey={`${branchKey}::${node.label}`}
                         depth={0}
@@ -325,7 +325,7 @@ function ExportTreeNode({
           <div className="ml-2">
             {node.children.map((child) => (
               <ExportTreeNode
-                key={child.label}
+                key={child.iriHash}
                 node={child}
                 pathKey={`${pathKey}::${child.label}`}
                 depth={depth + 1}
@@ -366,7 +366,7 @@ function ExportTreeNode({
         <div className="ml-2">
           {node.children.map((child) => (
             <ExportTreeNode
-              key={child.label}
+              key={child.iriHash}
               node={child}
               pathKey={`${pathKey}::${child.label}`}
               depth={depth + 1}
