@@ -220,6 +220,24 @@ describe('mapping-store', () => {
     expect(state.nodeStatuses).toEqual({ 0: 'completed', 1: 'completed' });
   });
 
+  it('acceptAllDefaults keeps the default selections below the cutoff', () => {
+    const [item] = mockResponse.items;
+    const [group] = item.branch_groups;
+    const candidates = Array.from({ length: 12 }, (_, i) => ({
+      ...group.candidates[0],
+      iri_hash: `R${i}`,
+      score: 99 - i,
+    }));
+    const branch_groups = [{ ...group, candidates }];
+    useMappingStore.getState().setDefaultTopN(5);
+    useMappingStore.getState().startMapping({ ...mockResponse, items: [{ ...item, branch_groups }] });
+    const defaults = useMappingStore.getState().selections[0];
+    expect(defaults).toHaveLength(12);
+
+    useMappingStore.getState().acceptAllDefaults();
+    expect(useMappingStore.getState().selections[0]).toEqual(defaults);
+  });
+
   it('acceptAllDefaults keeps a skipped item skipped', () => {
     useMappingStore.getState().startMapping(mockResponse);
     const before = useMappingStore.getState().selections[0];
