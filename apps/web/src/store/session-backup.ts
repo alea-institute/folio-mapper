@@ -167,9 +167,17 @@ async function restore(atStart: Map<string, string>): Promise<void> {
     const lost = [...new Set([...backup.keys(), ...now.keys()])].filter(
       (key) => now.get(key) === atStart.get(key) && now.get(key) !== backup.get(key),
     );
-    // Remove all of them first. A session that has shrunk makes room for the others.
-    lost.forEach((key) => localStorage.removeItem(key));
-    for (const key of lost) if (backup.has(key)) localStorage.setItem(key, backup.get(key)!);
+    // The ones that shrink go first and make room for the others. One that does not fit
+    // leaves its older version in place.
+    const growth = (key: string) => (backup.get(key)?.length ?? 0) - (atStart.get(key)?.length ?? 0);
+    for (const key of lost.sort((a, b) => growth(a) - growth(b))) {
+      try {
+        if (backup.has(key)) localStorage.setItem(key, backup.get(key)!);
+        else localStorage.removeItem(key);
+      } catch (e) {
+        console.warn('[session-backup] no room to restore', key, e);
+      }
+    }
     localStorage.setItem(COUNT_KEY, String(count));
   } catch (e) {
     console.warn('[session-backup] could not restore', e);
