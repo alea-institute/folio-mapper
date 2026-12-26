@@ -121,7 +121,7 @@ export async function fetchMandatoryFallback(
   branches: string[],
   llmConfig?: PipelineRequestConfig | null,
 ): Promise<MandatoryFallbackResponse> {
-  const res = await fetch(`${BASE_URL}/mandatory-fallback`, {
+  const res = await fetchWithRetry(`${BASE_URL}/mandatory-fallback`, {
     method: 'POST',
     headers: buildAuthHeaders(llmConfig?.api_key),
     body: JSON.stringify({

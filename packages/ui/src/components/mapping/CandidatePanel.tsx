@@ -1,4 +1,4 @@
-import type { BranchGroup, BranchState } from '@folio-mapper/core';
+import type { BranchGroup, BranchSearches, BranchState } from '@folio-mapper/core';
 import { CandidateTree } from './CandidateTree';
 
 interface CandidatePanelProps {
@@ -16,6 +16,7 @@ interface CandidatePanelProps {
   collapseOneLevelSignal?: number;
   searchFilterHashes?: string[] | null;
   isProcessing?: boolean;
+  branchSearches?: BranchSearches;
 }
 
 export function CandidatePanel({
@@ -33,6 +34,7 @@ export function CandidatePanel({
   collapseOneLevelSignal,
   searchFilterHashes,
   isProcessing,
+  branchSearches,
 }: CandidatePanelProps) {
   return (
     <div className="flex h-full flex-col">
@@ -52,6 +54,7 @@ export function CandidatePanel({
           collapseOneLevelSignal={collapseOneLevelSignal}
           searchFilterHashes={searchFilterHashes}
           isProcessing={isProcessing}
+          branchSearches={branchSearches}
         />
       </div>
     </div>

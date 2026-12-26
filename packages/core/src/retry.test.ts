@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { fetchCandidates } from './folio/api-client';
+import { fetchCandidates, fetchMandatoryFallback } from './folio/api-client';
 import { fetchPipelineCandidates } from './pipeline/api-client';
 
 const answer = (status: number, body: object = {}) =>
@@ -19,6 +19,7 @@ afterEach(() => {
 
 it.each([
   ['candidates', () => fetchCandidates([])],
+  ['required branches', () => fetchMandatoryFallback('Appeal', 0, ['Service'])],
   ['pipeline', () => fetchPipelineCandidates([], llm)],
 ])('waits out the request limit: %s', async (_name, send) => {
   fetchMock
