@@ -103,6 +103,24 @@ describe('tab identity', () => {
     expect([...local.data.keys()].filter((key) => key.endsWith('-input'))).toEqual([]);
   });
 
+  it('does not delete a review to make room for text that the user only typed', async () => {
+    const reviews = ['a', 'b', 'c', 'd', 'e'].map((tabId, i) => ({
+      tabId, updatedAt: `2026-01-0${i + 1}T00:00:00Z`, createdAt: '2026-01-01T00:00:00Z',
+      totalNodes: 40, completed: 40, skipped: 0, sourceFile: `${tabId}.csv`,
+    }));
+    for (const { tabId } of reviews) local.setItem(`folio-mapper-session-${tabId}-mapping`, '{"state":{},"version":0}');
+    local.setItem('folio-mapper-session-registry', JSON.stringify(reviews));
+
+    const tab = new FakeStorage();
+    tab.setItem('folio-tab-id', 'new');
+    const { input } = await openTab(tab);
+    saveInterval();
+    act(() => input.getState().setTextInput('x'));
+    saveInterval();
+    expect(registry()).toHaveLength(6);
+    expect(local.getItem('folio-mapper-session-a-mapping')).not.toBeNull();
+  });
+
   it('lists the first session a new user creates', async () => {
     const tab = await openTab();
     tab.input.getState().setTextInput('Contract Law');
