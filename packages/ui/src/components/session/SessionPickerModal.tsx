@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { useDialog } from '../../hooks/useDialog';
+import { ConfirmDialog } from './ConfirmDialog';
 
 // SessionRecord shape mirrored from apps/web/src/store/session-registry.ts
 // UI package cannot depend on the web app, so we define a compatible interface.
@@ -40,6 +42,7 @@ export function SessionPickerModal({
   // Inline rename edit state: only one row at a time
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
+  const [deleting, setDeleting] = useState<{ session: SessionRecord; label: string } | null>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
 
   // Auto-focus the rename input when edit mode opens
@@ -63,41 +66,7 @@ export function SessionPickerModal({
     setEditingTabId(null);
   }
 
-  // WR-03: dialog accessibility — Escape closes, focus moves into the dialog on
-  // open, and Tab is trapped so keyboard users can't reach the obscured page.
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    closeButtonRef.current?.focus();
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        // If editing, Escape cancels edit only — the rename input's own
-        // onKeyDown handles stopPropagation, so this path fires only when
-        // no rename input is focused (i.e., the dialog-level close).
-        onClose();
-        return;
-      }
-      if (e.key !== 'Tab') return;
-      const focusables = dialogRef.current?.querySelectorAll<HTMLElement>(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-      );
-      if (!focusables || focusables.length === 0) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  const dialog = useDialog(onClose);
 
   return (
     <div
@@ -105,17 +74,14 @@ export function SessionPickerModal({
       onClick={onClose}
     >
       <div
-        ref={dialogRef}
-        className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl"
-        role="dialog"
-        aria-modal="true"
+        {...dialog}
+        className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl focus:outline-none"
         aria-label="Saved sessions"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold text-gray-900">Open Recent Session</h2>
           <button
-            ref={closeButtonRef}
             onClick={onClose}
             className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
             aria-label="Close session picker"
@@ -241,7 +207,7 @@ export function SessionPickerModal({
                         {isEditing ? 'Cancel' : 'Rename'}
                       </button>
                       <button
-                        onClick={() => onDelete(session.tabId)}
+                        onClick={() => setDeleting({ session, label })}
                         className="rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
                         aria-label={`Delete session: ${label}`}
                       >
@@ -272,9 +238,26 @@ export function SessionPickerModal({
           </>
         )}
       </div>
+      {deleting && (
+        <ConfirmDialog
+          title={`Delete “${deleting.label}”?`}
+          confirmLabel="Delete session"
+          onConfirm={() => {
+            onDelete(deleting.session.tabId);
+            setDeleting(null);
+          }}
+          onClose={() => setDeleting(null)}
+        >
+          This deletes its list{deleting.session.totalNodes > 0 && <> of {itemCount(deleting.session.totalNodes)}</>}{' '}
+          and its mappings. To keep a copy, cancel
+          {deleting.session.tabId === currentTabId ? ' and save the session first.' : ', resume the session, and save it.'}
+        </ConfirmDialog>
+      )}
     </div>
   );
 }
+
+const itemCount = (n: number) => `${n.toLocaleString('en-US')} item${n === 1 ? '' : 's'}`;
 
 function formatDate(iso: string): string {
   try {

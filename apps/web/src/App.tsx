@@ -775,6 +775,16 @@ export function App() {
     setIsDemoSession(false);
   };
 
+  const handlePickerDelete = (tabId: string) => {
+    if (tabId === activeTabId()) {
+      // Left on screen, the session would save itself again in part.
+      handleStartOver();
+      session.handleCloseSessionPicker();
+    }
+    deleteFromRegistry(tabId);
+    setPickerSessions(readRegistry());
+  };
+
   // Mapping screen uses full-width layout (no centering/padding)
   if (screen === 'mapping') {
     return (
@@ -890,10 +900,7 @@ export function App() {
             sessions={pickerSessions}
             currentTabId={activeTabId() ?? ''}
             onResume={handlePickerResume}
-            onDelete={(tabId) => {
-              deleteFromRegistry(tabId);
-              setPickerSessions(readRegistry());
-            }}
+            onDelete={handlePickerDelete}
             onRename={(tabId, name) => {
               renameSession(tabId, name);
               setPickerSessions(readRegistry());
@@ -1049,7 +1056,7 @@ export function App() {
                 </button>
               )}
               <button
-                onClick={handleStartOver}
+                onClick={() => setShowRestart(true)}
                 className="mt-4 rounded bg-gray-200 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-300"
               >
                 Start Over
@@ -1094,10 +1101,7 @@ export function App() {
           sessions={pickerSessions}
           currentTabId={activeTabId() ?? ''}
           onResume={handlePickerResume}
-          onDelete={(tabId) => {
-            deleteFromRegistry(tabId);
-            setPickerSessions(readRegistry());
-          }}
+          onDelete={handlePickerDelete}
           onRename={(tabId, name) => {
             renameSession(tabId, name);
             setPickerSessions(readRegistry());
