@@ -26,17 +26,26 @@ This review started from `main` at `ef72575`. It built 200 random sessions from 
 | #163 | A saved session file lost the list of items that the model did not check |
 | #164 | A late search answer landed in the next list |
 | #165 | The first search said that it had failed while it ran |
-| #166 | A required branch said "No candidates found" when its search was refused, slow, or failed |
+| #170 | A required branch said "No candidates found" when its search was refused, slow, or failed. #170 replaces #166, and corrects a regression in #164 |
 | #167 | A late list replaced the session that the user had opened meanwhile |
 | #168 | Turtle and JSON-LD could not tell a selected concept from a related one |
 
+## Review of #146 to #155
+
+This session then read each of the ten, ran the full suites on each one alone, and confirmed that each test fails without its fix. #147, #148, #149, #151, #152, #153, #154, and #155 hold. Two needed a replacement, and two older defects came up:
+
+| Pull request | Fixes |
+|---|---|
+| #171, for #146 | A backup that opened slowly was skipped, and the next reload deleted the new work. A restore could run out of room halfway |
+| #173, for #150 | A two-column list without column names lost its first parent and all levels |
+| #172 | A list typed after the first autosave was gone once its tab closed |
+| #174 | A session deleted from another tab came back without its input |
+
 ## Merge order
 
-Merge #146 to #156 first, in the order that `2026-12-26-third-walkthrough-handoff.md` in #156 gives. Then merge #157, #158, #159, #160, #162, #163, #164, #165, #166, #167, and #168, with merge commits. #158 needs #157, #160 needs #159, and #166 needs #164. Close #161 once #152 is in. This order gives tree `cf401d6` without a conflict.
+Merge #171, #147, #174, #172, #148, #149, #173, #151, #152, #153, #154, #155, #156, #157, #158, #159, #160, #162, #163, #164, #165, #170, #167, and #168, with merge commits. Then merge this file. #171 contains #146, and #173 contains #150. Close #161, which #152 covers, and #166, which #170 replaces. Do not ship #164 without #170, or #146 without #171.
 
-That tree passes: API 938 with a DNS stub, Vitest 66, 96, 289, and 47, and browser 90.
-
-Without #146 to #156, all twelve merge on `main` and give tree `9265383`.
+This order gives tree `c448330` before this file, without a conflict.
 
 ## Open items
 
@@ -51,6 +60,7 @@ For later work:
 1. Two concepts with one label look alike in the lists. The detail panel tells them apart.
 2. The app has no undo.
 3. Turtle and JSON-LD hold no scores, notes, or pending items.
+4. A one-column list with a heading above indented items reads the heading as the top level. The user can only ignore the indentation.
 
 ## Next step
 
