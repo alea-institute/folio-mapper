@@ -275,8 +275,18 @@ def _turtle_iri(iri_hash: str) -> str:
     return f"<https://folio.openlegalstandard.org/{quote(iri_hash)}>"
 
 
+def _mapped_hashes(request: ExportRequest) -> set[str]:
+    """The concepts that at least one item maps to.
+
+    One item can select the parent of another item's concept. RDF readers merge
+    everything about a concept, so its nodes must agree on whether it is mapped.
+    """
+    return {c.iri_hash for row in request.rows for c in row.selected_concepts if c.is_mapped}
+
+
 def generate_rdf_turtle(request: ExportRequest) -> bytes:
     scope = request.options.export_scope
+    mapped = _mapped_hashes(request)
     lines = [
         "@prefix folio: <https://folio.openlegalstandard.org/> .",
         "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .",
@@ -307,12 +317,13 @@ def generate_rdf_turtle(request: ExportRequest) -> bytes:
                 props.append(f'    skos:broader {_turtle_iri(concept.parent_iri_hash)}')
             for sa in concept.see_also:
                 props.append(f'    rdfs:seeAlso {_turtle_iri(sa)}')
-            props.append(f'    dcterms:subject "{_escape_turtle(row.source_text)}"')
-            if row.status == SKIPPED:
+            if concept.is_mapped:
+                props.append(f'    dcterms:subject "{_escape_turtle(row.source_text)}"')
+            if concept.is_mapped and row.status == SKIPPED:
                 # Names the item, because other items can map to the same concept.
                 props.append(f'    folio-mapper:skippedSubject "{_escape_turtle(row.source_text)}"')
             if scope != "mapped_only":
-                mapped_val = "true" if concept.is_mapped else "false"
+                mapped_val = "true" if concept.iri_hash in mapped else "false"
                 props.append(f'    folio-mapper:isMapped "{mapped_val}"^^xsd:boolean')
                 if concept.mapping_source_text:
                     props.append(f'    folio-mapper:mappedFrom "{_escape_turtle(concept.mapping_source_text)}"')
@@ -329,6 +340,7 @@ def generate_rdf_turtle(request: ExportRequest) -> bytes:
 
 def generate_json_ld(request: ExportRequest) -> bytes:
     scope = request.options.export_scope
+    mapped = _mapped_hashes(request)
     context: dict = {
         "folio": "https://folio.openlegalstandard.org/",
         "skos": "http://www.w3.org/2004/02/skos/core#",
@@ -346,9 +358,10 @@ def generate_json_ld(request: ExportRequest) -> bytes:
             node: dict = {
                 "@id": f"folio:{concept.iri_hash}",
                 "rdfs:label": concept.label,
-                "dcterms:subject": row.source_text,
             }
-            if row.status == SKIPPED:
+            if concept.is_mapped:
+                node["dcterms:subject"] = row.source_text
+            if concept.is_mapped and row.status == SKIPPED:
                 node["folio-mapper:skippedSubject"] = row.source_text
             if concept.definition:
                 node["skos:definition"] = concept.definition
@@ -370,7 +383,7 @@ def generate_json_ld(request: ExportRequest) -> bytes:
             if concept.see_also:
                 node["rdfs:seeAlso"] = [{"@id": f"folio:{sa}"} for sa in concept.see_also]
             if scope != "mapped_only":
-                node["folio-mapper:isMapped"] = concept.is_mapped
+                node["folio-mapper:isMapped"] = concept.iri_hash in mapped
                 if concept.mapping_source_text:
                     node["folio-mapper:mappedFrom"] = concept.mapping_source_text
                 if concept.relationship:
