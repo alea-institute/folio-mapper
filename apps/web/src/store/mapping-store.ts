@@ -86,6 +86,8 @@ interface MappingState {
   nextItem: () => void;
   prevItem: () => void;
   skipItem: () => void;
+  /** Puts the current item back among the items to decide on. */
+  unskipItem: () => void;
   goToItem: (index: number) => void;
   acceptAllDefaults: () => void;
   toggleCandidate: (itemIndex: number, iriHash: string) => void;
@@ -348,6 +350,12 @@ export const useMappingStore = create<MappingState>()(
         });
       },
 
+      unskipItem: () => {
+        const { currentItemIndex, nodeStatuses } = get();
+        if (nodeStatuses[currentItemIndex] !== 'skipped') return;
+        set({ nodeStatuses: { ...nodeStatuses, [currentItemIndex]: 'pending' } });
+      },
+
       goToItem: (index) => {
         const { totalItems } = get();
         if (index >= 0 && index < totalItems) {
@@ -412,14 +420,19 @@ export const useMappingStore = create<MappingState>()(
       },
 
       toggleCandidate: (itemIndex, iriHash) => {
-        const { selections } = get();
+        const { selections, nodeStatuses } = get();
         const current = selections[itemIndex] || [];
-        const updated = current.includes(iriHash)
+        const adds = !current.includes(iriHash);
+        const updated = !adds
           ? current.filter((h) => h !== iriHash)
           : [...current, iriHash];
 
         set({
           selections: { ...selections, [itemIndex]: updated },
+          // Choosing a concept for a skipped item takes the skip back.
+          ...(adds && nodeStatuses[itemIndex] === 'skipped' && {
+            nodeStatuses: { ...nodeStatuses, [itemIndex]: 'pending' as const },
+          }),
         });
       },
 

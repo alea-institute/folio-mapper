@@ -9,6 +9,7 @@ interface MappingToolbarProps {
   onPrev: () => void;
   onNext: () => void;
   onSkip: () => void;
+  onUnskip: () => void;
   onGoTo: () => void;
   onAcceptAll: () => void;
   onEdit: () => void;
@@ -32,6 +33,8 @@ export function MappingToolbar({
   defaultTopN,
   onPrev,
   onNext,
+  onSkip,
+  onUnskip,
   onEdit,
   onTopNChange,
   onDefaultTopNChange,
@@ -49,6 +52,8 @@ export function MappingToolbar({
   const completedCount = Object.values(nodeStatuses).filter((s) => s === 'completed').length;
   const progressPercent = totalItems > 0 ? Math.round((completedCount / totalItems) * 100) : 0;
 
+  const isSkipped = nodeStatuses[currentIndex] === 'skipped';
+
   return (
     <div className="border-b border-gray-200 bg-white px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -65,7 +70,7 @@ export function MappingToolbar({
               LLM enhancing... {checkedItemCount != null && `${checkedItemCount}/${totalItems}`}
             </span>
           )}
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             <button
               type="button"
               onClick={onEdit}
@@ -90,6 +95,19 @@ export function MappingToolbar({
               title="Next (Enter)"
             >
               Next &rarr;
+            </button>
+            <button
+              type="button"
+              onClick={isSkipped ? onUnskip : onSkip}
+              aria-pressed={isSkipped}
+              className={`rounded border px-2.5 py-1 text-xs font-medium ${
+                isSkipped
+                  ? 'border-amber-400 bg-amber-100 text-amber-900 hover:bg-amber-200'
+                  : 'border-gray-300 text-gray-600 hover:bg-gray-50'
+              }`}
+              title={isSkipped ? 'Skipped. Click to undo' : 'Skip (S)'}
+            >
+              {isSkipped ? 'Skipped' : 'Skip'}
             </button>
             <div className="ml-2 flex items-center gap-2 border-l border-gray-200 pl-3">
               <label

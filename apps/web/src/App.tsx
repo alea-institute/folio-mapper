@@ -986,6 +986,7 @@ export function App() {
             onPrev={mappingState.prevItem}
             onNext={mappingState.nextItem}
             onSkip={mappingState.skipItem}
+            onUnskip={mappingState.unskipItem}
             onGoTo={handleGoTo}
             onOpenGoTo={() => setShowGoToDialog(true)}
             onCloseGoTo={() => setShowGoToDialog(false)}
