@@ -4,7 +4,7 @@ import type { HierarchyNode } from '@folio-mapper/core';
 interface HierarchyConfirmationProps {
   hierarchy: HierarchyNode[];
   totalItems: number;
-  onTreatAsFlat: () => void;
+  onTreatAsFlat?: () => void;
 }
 
 function TreeNode({ node, depth }: { node: HierarchyNode; depth: number }) {
@@ -55,13 +55,15 @@ export function HierarchyConfirmation({
         <p className="text-sm text-gray-500">
           {totalItems} leaf item{totalItems !== 1 ? 's' : ''} detected (hierarchical)
         </p>
-        <button
-          type="button"
-          className="text-sm text-blue-600 hover:text-blue-800 hover:underline"
-          onClick={onTreatAsFlat}
-        >
-          Treat as flat list instead
-        </button>
+        {onTreatAsFlat && (
+          <button
+            type="button"
+            className="text-sm text-blue-600 hover:text-blue-800 hover:underline"
+            onClick={onTreatAsFlat}
+          >
+            Treat as flat list instead
+          </button>
+        )}
       </div>
       <div className="rounded-lg border border-gray-200 p-3">
         {hierarchy.map((node, i) => (

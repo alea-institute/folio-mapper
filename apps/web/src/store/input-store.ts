@@ -82,6 +82,7 @@ export const useInputStore = create<InputState>()(
             ...parseResult,
             format: 'flat',
             hierarchy: null,
+            indented: false,
             items: parseResult.items.map((item, i) => ({
               ...item,
               index: i,
