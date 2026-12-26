@@ -251,7 +251,7 @@ export function loadSessionFromObject(data: unknown, onAccepted?: () => void): S
       pipelineMetadata: session.pipeline_metadata ?? null,
       suggestionQueue: session.suggestion_queue ?? [],
       reviewQueue: session.review_queue ?? [],
-      uncheckedItems: [],
+      uncheckedItems: Array.isArray(session.unchecked_items) ? session.unchecked_items : [],
     });
   }
 
@@ -387,6 +387,7 @@ export function useSession() {
       parse_result: input.parseResult,
       mapping_response: mapping.mappingResponse,
       pipeline_metadata: mapping.pipelineMetadata,
+      unchecked_items: mapping.uncheckedItems,
 
       selections: mapping.selections,
       node_statuses: mapping.nodeStatuses,
