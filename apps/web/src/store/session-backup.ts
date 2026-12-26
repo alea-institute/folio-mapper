@@ -13,14 +13,17 @@ const STORE = 'sessions';
 /** Covers the data of every session, and the list of sessions. */
 const PREFIX = 'folio-mapper-session-';
 const COUNT_KEY = 'folio-mapper-backup-count';
+const REGISTRY_KEY = 'folio-mapper-session-registry';
 /** A browser that blocks IndexedDB may never answer, and the app must still start. */
-const OPEN_LIMIT_MS = 1000;
+const START_LIMIT_MS = 3000;
 
 let database: Promise<IDBDatabase | null> | null = null;
 /** What this tab knows the backup to hold. */
 const known = new Map<string, string>();
 let complete = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
+/** No backup runs before this ends, because it would replace what is still to come back. */
+let restored: Promise<void> = Promise.resolve();
 
 function openDatabase(): Promise<IDBDatabase | null> {
   database ??= new Promise((resolve) => {
@@ -30,7 +33,6 @@ function openDatabase(): Promise<IDBDatabase | null> {
       request.onupgradeneeded = () => request.result.createObjectStore(STORE);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => resolve(null);
-      setTimeout(() => resolve(null), OPEN_LIMIT_MS);
     } catch {
       resolve(null);
     }
@@ -101,7 +103,8 @@ async function backUp(): Promise<void> {
 /** Copy what changed in the saved sessions, once the current task is done. */
 export function backUpSoon(): void {
   if (typeof indexedDB === 'undefined') return;
-  timer ??= setTimeout(() => {
+  timer ??= setTimeout(async () => {
+    await restored;
     timer = null;
     void backUp();
   });
@@ -116,8 +119,30 @@ if (typeof window !== 'undefined') {
   });
 }
 
-/** Bring back what localStorage lost. Call this before anything reads a session. */
-export async function restoreLostSessions(): Promise<void> {
+type Records = Map<string, { tabId: string }>;
+
+/** The list of sessions, by tab. An unreadable list counts as empty, as in the app. */
+function recordsOf(registry: string | undefined): Records {
+  try {
+    const list: { tabId: string }[] = JSON.parse(registry ?? '[]');
+    return new Map(list.map((record) => [record.tabId, record]));
+  } catch {
+    return new Map();
+  }
+}
+
+/** The backup's list, with every change that the app made since it started. */
+function mergeRegistry(backup?: string, atStart?: string, now?: string): string {
+  const [records, old, current] = [backup, atStart, now].map(recordsOf);
+  for (const tabId of old.keys()) if (!current.has(tabId)) records.delete(tabId);
+  for (const [tabId, record] of current) {
+    if (JSON.stringify(record) !== JSON.stringify(old.get(tabId))) records.set(tabId, record);
+  }
+  return JSON.stringify([...records.values()]);
+}
+
+/** @param atStart - The sessions as the app found them. It may have changed some since. */
+async function restore(atStart: Map<string, string>): Promise<void> {
   const db = await openDatabase();
   if (!db) return;
   try {
@@ -131,11 +156,35 @@ export async function restoreLostSessions(): Promise<void> {
     if (count <= readCount()) return;
     const [keys, values] = await Promise.all([all(store.getAllKeys()), all(store.getAll())]);
     const backup = new Map(keys.map((key, i) => [String(key), String(values[i])]));
-    // Remove first, so that the rest has room.
-    for (const key of readSessions().keys()) if (!backup.has(key)) localStorage.removeItem(key);
-    backup.forEach((value, key) => key !== COUNT_KEY && localStorage.setItem(key, value));
+    backup.delete(COUNT_KEY);
+
+    const now = readSessions();
+    if (now.get(REGISTRY_KEY) !== atStart.get(REGISTRY_KEY)) {
+      backup.set(REGISTRY_KEY, mergeRegistry(...[backup, atStart, now].map((m) => m.get(REGISTRY_KEY))));
+      atStart.delete(REGISTRY_KEY);
+      now.delete(REGISTRY_KEY);
+    }
+    const lost = [...new Set([...backup.keys(), ...now.keys()])].filter(
+      (key) => now.get(key) === atStart.get(key) && now.get(key) !== backup.get(key),
+    );
+    // Remove all of them first. A session that has shrunk makes room for the others.
+    lost.forEach((key) => localStorage.removeItem(key));
+    for (const key of lost) if (backup.has(key)) localStorage.setItem(key, backup.get(key)!);
     localStorage.setItem(COUNT_KEY, String(count));
   } catch (e) {
     console.warn('[session-backup] could not restore', e);
   }
+}
+
+/**
+ * Bring back what localStorage lost. Call this before anything reads a session.
+ *
+ * A slow disk can take longer than the app may wait. The rest then happens behind the
+ * running app, which finds the sessions in its list of recent ones.
+ */
+export async function restoreLostSessions(): Promise<void> {
+  restored = restore(readSessions());
+  let limit: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([restored, new Promise((resolve) => { limit = setTimeout(resolve, START_LIMIT_MS); })]);
+  clearTimeout(limit);
 }
