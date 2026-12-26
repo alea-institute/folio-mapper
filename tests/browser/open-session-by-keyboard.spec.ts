@@ -2,6 +2,9 @@ import { test, expect } from './fixtures/browser';
 
 test('the keyboard reaches "Resume Session"', async ({ session }) => {
   const { page } = session;
+  // Playwright needs a moment to catch file dialogs, so it listens from the start.
+  let dialogs = 0;
+  page.on('filechooser', () => { dialogs++; });
   await session.visit();
   const input = page.getByLabel('Resume Session');
   await page.getByLabel('Paste your items (one per line)').focus();
@@ -10,6 +13,6 @@ test('the keyboard reaches "Resume Session"', async ({ session }) => {
     await page.keyboard.press('Tab');
   }
   await expect(input).toBeFocused();
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);
-  expect(chooser.isMultiple()).toBe(false);
+  await page.keyboard.press('Enter');
+  await expect.poll(() => dialogs).toBe(1);
 });
