@@ -10,6 +10,7 @@ import { selectedCandidates } from '@folio-mapper/core';
 import { DetailPanel } from './DetailPanel';
 import { EntityGraphModal } from './EntityGraphModal';
 import { useDialog } from '../../hooks/useDialog';
+import { pathBelowBranch } from '../../utils/concept-tree';
 
 const EntityGraph = lazy(() =>
   import('./graph/EntityGraph').then((m) => ({ default: m.EntityGraph })),
@@ -43,9 +44,7 @@ interface OutputTreeNode {
 function buildOutputTree(concepts: FolioCandidate[]): OutputTreeNode[] {
   const roots: OutputTreeNode[] = [];
   for (const c of concepts) {
-    // Skip the first element (branch root — already shown as branch header)
-    const segments = c.hierarchy_path.slice(1);
-    if (segments.length === 0) continue;
+    const segments = pathBelowBranch(c);
 
     let siblings = roots;
     for (let i = 0; i < segments.length; i++) {
