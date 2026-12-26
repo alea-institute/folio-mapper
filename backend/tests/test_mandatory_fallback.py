@@ -438,3 +438,30 @@ async def test_run_mandatory_fallback_structural_embedding():
     assert len(results) == 1
     assert results[0].branch == "Service"
     assert any(c.label == "Dispute Service" for c in results[0].candidates)
+
+
+@pytest.mark.anyio
+async def test_a_concept_with_several_parents_counts_only_in_its_own_branch():
+    """The app and the exports disagreed about the branch, and one item held the concept twice."""
+    module = "app.services.pipeline.mandatory_fallback"
+    concepts = {
+        "RNumber": _mock_owl_class("Litigation Docket Number", "http://example.org/RNumber"),
+        "RStage": _mock_owl_class("Litigation Stage", "http://example.org/RStage"),
+    }
+    own_branch = {"RNumber": "System Identifiers", "RStage": "Engagement Attributes"}
+
+    def search(folio, text, branch_hashes, threshold):
+        return [(h, concepts[h], 60.0) for h in sorted(branch_hashes)]
+
+    with (
+        patch(f"{module}.get_folio", return_value=MagicMock()),
+        patch(f"{module}._resolve_branch_children", return_value=set(concepts)),
+        patch(f"{module}._search_within_branch", side_effect=search),
+        patch(f"{module}._see_also_within_branch", return_value=[]),
+        patch(f"{module}._build_hierarchy_path", return_value=[]),
+        patch(f"{module}.get_branch_for_class", side_effect=lambda _, h: own_branch[h]),
+        patch("app.services.embedding.service.get_embedding_index", return_value=None),
+    ):
+        results = await run_mandatory_fallback("Litigation", ["Engagement Attributes"])
+
+    assert [c.iri_hash for c in results[0].candidates] == ["RStage"]
