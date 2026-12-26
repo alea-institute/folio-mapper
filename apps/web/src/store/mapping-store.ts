@@ -567,7 +567,8 @@ export const useMappingStore = create<MappingState>()(
 
       setLoadingCandidates: (loading) => set({ isLoadingCandidates: loading }),
 
-      setError: (error) => set({ error, isLoadingCandidates: false }),
+      // Only a failure ends the search. A new search clears the old message.
+      setError: (error) => set(error === null ? { error } : { error, isLoadingCandidates: false }),
 
       clearSearchFilter: () => set({ searchFilterHashes: null }),
 

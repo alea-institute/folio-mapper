@@ -58,6 +58,25 @@ describe('useMapping runs', () => {
     },
   );
 
+  it.each(['loadCandidates', 'loadPipelineCandidates'] as const)(
+    '%s shows that it is loading until the first answer', async (load) => {
+      const first = deferred<MappingResponse>();
+      fetchCandidates.mockReturnValueOnce(first.promise);
+      fetchPipelineCandidates.mockRejectedValue(new Error('No model'));
+      const { result } = renderHook(() => useMapping());
+
+      await act(async () => {
+        const run = (load === 'loadCandidates'
+          ? result.current.loadCandidates(parseItems('One'))
+          : result.current.loadPipelineCandidates(parseItems('One'), llm));
+        expect(useMappingStore.getState()).toMatchObject({ isLoadingCandidates: true, error: null });
+        first.resolve(respond(parseItems('One')));
+        await run;
+      });
+      expect(useMappingStore.getState().isLoadingCandidates).toBe(false);
+    },
+  );
+
   it('does not let a slow earlier run replace a later one', async () => {
     const first = deferred<MappingResponse>();
     fetchCandidates.mockReturnValueOnce(first.promise);
