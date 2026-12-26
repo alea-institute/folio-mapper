@@ -2,6 +2,8 @@
 // Maintains an index of all saved per-tab sessions, enforces LRU cap (D-09),
 // and stores only UI metadata (no secrets, no auth tokens) per the threat model.
 
+import { backUpSoon } from './session-backup';
+
 export interface SessionRecord {
   tabId: string;
   updatedAt: string;     // ISO 8601; bumped only inside debounced setItem, never in store actions
@@ -181,6 +183,7 @@ export function deleteFromRegistry(tabId: string): void {
   // Remove the evicted session's data keys
   localStorage.removeItem(`folio-mapper-session-${tabId}-mapping`);
   localStorage.removeItem(`folio-mapper-session-${tabId}-input`);
+  backUpSoon();
   // Write updated registry back (no QuotaExceeded risk on delete — we're shrinking)
   try {
     localStorage.setItem(REGISTRY_KEY, JSON.stringify(registry));
@@ -214,6 +217,7 @@ export function renameSession(tabId: string, name: string): void {
     customName: trimmed.length > 0 ? trimmed : null,
   };
 
+  backUpSoon();
   try {
     localStorage.setItem(REGISTRY_KEY, JSON.stringify(registry));
   } catch (e) {
