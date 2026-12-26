@@ -53,7 +53,7 @@ export function useMapping() {
 
   const abortRef = useRef<AbortController | null>(null);
 
-  const cancelBatchLoading = useCallback(() => {
+  const stopBatchLoading = useCallback(() => {
     if (abortRef.current) {
       abortRef.current.abort();
       abortRef.current = null;
@@ -62,6 +62,15 @@ export function useMapping() {
     setPipelineEnhancing(false);
     setLoadingCandidates(false);
   }, [setBatchLoading, setPipelineEnhancing, setLoadingCandidates]);
+
+  // A fallback or a search runs beside the batches. Its answer names only a row
+  // number, which means another item once another list takes the place of this one.
+  const listRef = useRef(0);
+  /** Stop everything that is still on its way for the current list. */
+  const cancelBatchLoading = useCallback(() => {
+    listRef.current++;
+    stopBatchLoading();
+  }, [stopBatchLoading]);
 
   const loadCandidates = useCallback(
     async (items: ParseItem[], mandatoryBranches?: string[], llmConfig?: PipelineRequestConfig | null) => {
@@ -261,7 +270,7 @@ export function useMapping() {
   /** Send the items that the model did not check to it again. */
   const checkUncheckedItems = useCallback(
     async (items: ParseItem[], llmConfig: PipelineRequestConfig, mandatoryBranches?: string[]) => {
-      cancelBatchLoading();
+      stopBatchLoading();
       const { uncheckedItems } = useMappingStore.getState();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -272,7 +281,7 @@ export function useMapping() {
         controller,
       );
     },
-    [cancelBatchLoading, runPipeline],
+    [stopBatchLoading, runPipeline],
   );
 
   /**
@@ -282,7 +291,7 @@ export function useMapping() {
    */
   const loadMissingItems = useCallback(
     async (items: ParseItem[], mandatoryBranches?: string[], llmConfig?: PipelineRequestConfig | null) => {
-      cancelBatchLoading();
+      stopBatchLoading();
       const loaded = useMappingStore.getState().mappingResponse?.items ?? [];
       const missing = items.filter((item) => !loaded[item.index]);
       const controller = new AbortController();
@@ -310,7 +319,7 @@ export function useMapping() {
       setBatchLoading(false, failure);
       abortRef.current = null;
     },
-    [appendMappingItems, setBatchLoading, cancelBatchLoading],
+    [appendMappingItems, setBatchLoading, stopBatchLoading],
   );
 
   /** Returns the branches that the search answered without a match. */
@@ -329,6 +338,7 @@ export function useMapping() {
 
       if (mandatoryWithNoCandidates.length === 0) return [];
 
+      const list = listRef.current;
       try {
         const response = await fetchMandatoryFallback(
           itemText,
@@ -336,6 +346,7 @@ export function useMapping() {
           mandatoryWithNoCandidates,
           llmConfig,
         );
+        if (list !== listRef.current) return [];
         mergeFallbackResults(response.item_index, response.fallback_results);
         const found = response.fallback_results.filter((r) => r.candidates.length > 0);
         return mandatoryWithNoCandidates.filter((b) => !found.some((r) => r.branch === b));
@@ -351,11 +362,12 @@ export function useMapping() {
   const searchCandidates = useCallback(
     async (query: string, itemIndex: number, llmConfig?: PipelineRequestConfig | null) => {
       const syntheticItem: ParseItem = { text: query, index: 0, ancestry: [] };
+      const list = listRef.current;
 
       const response = llmConfig
         ? (await fetchPipelineCandidates([syntheticItem], llmConfig, 0, 10)).mapping
         : await fetchCandidates([syntheticItem], 0, 10);
-      mergeSearchResults(itemIndex, response);
+      if (list === listRef.current) mergeSearchResults(itemIndex, response);
       const groups = response.items[0]?.branch_groups ?? [];
       return groups.reduce((sum, g) => sum + g.candidates.length, 0);
     },
