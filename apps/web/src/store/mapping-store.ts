@@ -16,7 +16,7 @@ import type {
 import { computeScoreCutoff, selectedCandidates } from '@folio-mapper/core';
 import { createSessionStorage } from './session-storage';
 import { MAPPING_KEY, tabIdentity, PLACEHOLDER_TAB_ID, tabIdFromMappingKey } from './tab-identity';
-import { useInputStore } from './input-store';
+import { inputSaved, useInputStore } from './input-store';
 import { deleteFromRegistry, forgetCopySource, upsertRegistry, readRegistry, type SessionRecord } from './session-registry';
 
 interface MappingState {
@@ -175,54 +175,56 @@ function matchesFilter(
 
 const forgetSource = () => forgetCopySource(useMappingStore.persist.getOptions().name);
 
-const sessionStorageAdapter = createSessionStorage<Partial<MappingState>>({
-  onWrite: (name: string) => {
-    // CR-01/CR-02: derive the ACTIVE tabId from the live persist key, NOT the
-    // module-level tabIdentity.tabId (which is frozen at load). `name` tracks
-    // setOptions() re-keying after auto-resume / picker-resume, so the registry
-    // pointer always matches the localStorage data keys.
-    const tabId = tabIdFromMappingKey(name);
-    // Never register the pre-resolve placeholder key or an unparsable key — that
-    // would create a ghost record pointing at non-existent data (CR-02).
-    if (!tabId || tabId === PLACEHOLDER_TAB_ID) return;
+/** List the session after a save. Its data is out of reach for a later tab until then. */
+function listSession(name: string): void {
+  // CR-01/CR-02: derive the ACTIVE tabId from the live persist key, NOT the
+  // module-level tabIdentity.tabId (which is frozen at load). `name` tracks
+  // setOptions() re-keying after auto-resume / picker-resume, so the registry
+  // pointer always matches the localStorage data keys.
+  const tabId = tabIdFromMappingKey(name);
+  // Never register the pre-resolve placeholder key or an unparsable key — that
+  // would create a ghost record pointing at non-existent data (CR-02).
+  if (!tabId || tabId === PLACEHOLDER_TAB_ID) return;
 
-    // D-14: updatedAt stamped at debounced-write time (Pitfall 3 guard — NOT on in-memory mutation)
-    const state = useMappingStore.getState();
-    const input = useInputStore.getState();
-    // A tab with no work in it is not a session: listing it would take a slot
-    // from a real one.
-    if (!state.mappingResponse && !input.parseResult && !input.textInput) {
-      deleteFromRegistry(tabId);
-      return;
-    }
+  // D-14: updatedAt stamped at debounced-write time (Pitfall 3 guard — NOT on in-memory mutation)
+  const state = useMappingStore.getState();
+  const input = useInputStore.getState();
+  // A tab with no work in it is not a session: listing it would take a slot
+  // from a real one.
+  if (!state.mappingResponse && !input.parseResult && !input.textInput) {
+    deleteFromRegistry(tabId);
+    return;
+  }
 
-    const completedCount = Object.values(state.nodeStatuses).filter((s) => s === 'completed').length;
-    const skippedCount = Object.values(state.nodeStatuses).filter((s) => s === 'skipped').length;
+  const completedCount = Object.values(state.nodeStatuses).filter((s) => s === 'completed').length;
+  const skippedCount = Object.values(state.nodeStatuses).filter((s) => s === 'skipped').length;
 
-    // Preserve createdAt from existing registry entry if present
-    const existing = readRegistry().find((r) => r.tabId === tabId);
-    const now = new Date().toISOString();
+  // Preserve createdAt from existing registry entry if present
+  const existing = readRegistry().find((r) => r.tabId === tabId);
+  const now = new Date().toISOString();
 
-    // WR-01: source display name from the input store (filename, else "Pasted text").
-    const sourceFile = input.parseResult?.source_filename
-      ?? (input.textInput ? 'Pasted text' : null);
+  // WR-01: source display name from the input store (filename, else "Pasted text").
+  const sourceFile = input.parseResult?.source_filename
+    ?? (input.textInput ? 'Pasted text' : null);
 
-    const record: SessionRecord = {
-      tabId,
-      updatedAt: now,
-      createdAt: existing?.createdAt ?? now,
-      totalNodes: state.totalItems,
-      completed: completedCount,
-      skipped: skippedCount,
-      sourceFile,
-      // Preserve any user-supplied custom name — do NOT let the auto-derived
-      // sourceFile overwrite it on every debounced write (onWrite-overwrite pitfall).
-      customName: existing?.customName ?? null,
-      copiedFrom: existing?.copiedFrom,
-    };
-    upsertRegistry(record);
-  },
-});
+  const record: SessionRecord = {
+    tabId,
+    updatedAt: now,
+    createdAt: existing?.createdAt ?? now,
+    totalNodes: state.totalItems,
+    completed: completedCount,
+    skipped: skippedCount,
+    sourceFile,
+    // Preserve any user-supplied custom name — do NOT let the auto-derived
+    // sourceFile overwrite it on every debounced write (onWrite-overwrite pitfall).
+    customName: existing?.customName ?? null,
+    copiedFrom: existing?.copiedFrom,
+  };
+  upsertRegistry(record);
+}
+
+inputSaved.listener = (name) => listSession(name.replace(/-input$/, '-mapping'));
+const sessionStorageAdapter = createSessionStorage<Partial<MappingState>>({ onWrite: listSession });
 
 export const useMappingStore = create<MappingState>()(
   persist(

@@ -28,7 +28,12 @@ interface InputState {
 
 const forgetSource = () => forgetCopySource(useInputStore.persist.getOptions().name);
 
-const sessionStorageAdapter = createSessionStorage<Partial<InputState>>();
+/** Called after the input is saved. The mapping store lists the session here. */
+export const inputSaved: { listener?: (name: string) => void } = {};
+
+const sessionStorageAdapter = createSessionStorage<Partial<InputState>>({
+  onWrite: (name) => inputSaved.listener?.(name),
+});
 
 const insertItem = (items: ParseItem[], at: number, text: string): ParseItem[] =>
   [...items.slice(0, at), { text, index: at, ancestry: [] }, ...items.slice(at)].map(

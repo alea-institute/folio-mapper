@@ -89,6 +89,20 @@ afterEach(() => {
 });
 
 describe('tab identity', () => {
+  it('lists a session that the user types long after the tab has opened', async () => {
+    const { input } = await openTab();
+    saveInterval(); // The empty results save first.
+    act(() => input.getState().setTextInput('Contract Law'));
+    saveInterval();
+    expect(registry()).toMatchObject([{ totalNodes: 0, sourceFile: 'Pasted text' }]);
+
+    // The user clears the text again, so nothing is left to come back to.
+    act(() => input.getState().setTextInput(''));
+    saveInterval();
+    expect(registry()).toEqual([]);
+    expect([...local.data.keys()].filter((key) => key.endsWith('-input'))).toEqual([]);
+  });
+
   it('lists the first session a new user creates', async () => {
     const tab = await openTab();
     tab.input.getState().setTextInput('Contract Law');
