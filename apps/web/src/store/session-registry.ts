@@ -125,6 +125,8 @@ export function dropSupersededSessions(keepKey: string): boolean {
  *       debounced write path stamps it at write time — Pitfall 3 guard).
  * D-09: After upsert, sort descending by updatedAt and evict down to
  *       MAX_SESSIONS: superseded copies first, then the oldest sessions.
+ *       Sessions with results and lists without any count apart, so text that
+ *       the user only typed never pushes out a review.
  *       Evicted records have their two namespaced data keys removed from
  *       localStorage.
  *
@@ -153,9 +155,11 @@ export function upsertRegistry(record: SessionRecord): void {
 
   // Enforce the cap. Every ordinary new tab resumes a copy of the last session,
   // so without the superseded check those copies push out the user's other work.
-  while (registry.length > MAX_SESSIONS) {
-    const superseded = registry.filter((r, i) => i > 0 && isSuperseded(r, registry));
-    const e = superseded.pop() ?? registry[registry.length - 1];
+  for (;;) {
+    const alike = registry.filter((r) => r.totalNodes > 0 === record.totalNodes > 0);
+    if (alike.length <= MAX_SESSIONS) break;
+    const superseded = alike.filter((r) => r !== record && isSuperseded(r, registry));
+    const e = superseded.pop() ?? alike[alike.length - 1];
     registry.splice(registry.indexOf(e), 1);
     dropData(e, registry);
   }
