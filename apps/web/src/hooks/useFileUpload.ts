@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { parseFile } from '@folio-mapper/core';
-import { useInputStore } from '../store/input-store';
+import { useInputStore, watchInput } from '../store/input-store';
 
 export function useFileUpload() {
   const { setSelectedFile, setParseResult, setLoading, setError } = useInputStore();
@@ -9,12 +9,13 @@ export function useFileUpload() {
     async (file: File, column?: number, sheet?: string | null) => {
       setSelectedFile(file);
       setLoading(true);
+      const isCurrent = watchInput();
 
       try {
         const result = await parseFile(file, column, sheet);
-        setParseResult(result);
+        if (isCurrent()) setParseResult(result);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Upload failed');
+        if (isCurrent()) setError(err instanceof Error ? err.message : 'Upload failed');
       }
     },
     [setSelectedFile, setLoading, setParseResult, setError],

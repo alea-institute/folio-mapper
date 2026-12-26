@@ -12,6 +12,8 @@ interface InputState {
   parseResult: ParseResult | null;
   isLoading: boolean;
   error: string | null;
+  /** Counts the inputs that took each other's place. See `watchInput`. */
+  inputVersion: number;
 
   setScreen: (screen: Screen) => void;
   setTextInput: (text: string) => void;
@@ -42,6 +44,15 @@ const insertItem = (items: ParseItem[], at: number, text: string): ParseItem[] =
     (item, index) => ({ ...item, index }),
   );
 
+/**
+ * Tells whether the input is still the one that this call saw. Reading a file or
+ * a text takes a while, and the user can open another session in the meantime.
+ */
+export function watchInput(): () => boolean {
+  const { inputVersion } = useInputStore.getState();
+  return () => useInputStore.getState().inputVersion === inputVersion;
+}
+
 export const useInputStore = create<InputState>()(
   persist(
     (set, get) => ({
@@ -51,6 +62,7 @@ export const useInputStore = create<InputState>()(
       parseResult: null,
       isLoading: false,
       error: null,
+      inputVersion: 0,
 
       setScreen: (screen) => set({ screen }),
       setTextInput: (text) => {
@@ -61,14 +73,17 @@ export const useInputStore = create<InputState>()(
 
       setParseResult: (result) => {
         forgetSource();
-        set(
-          result
-            ? { parseResult: result, screen: 'confirming', isLoading: false, error: null }
-            : { parseResult: null, isLoading: false, error: null },
-        );
+        set({
+          parseResult: result,
+          ...(result && { screen: 'confirming' }),
+          isLoading: false,
+          error: null,
+          inputVersion: get().inputVersion + 1,
+        });
       },
 
-      setLoading: (loading) => set({ isLoading: loading, error: null }),
+      setLoading: (loading) =>
+        set({ isLoading: loading, error: null, inputVersion: get().inputVersion + 1 }),
       setError: (error) => set({ error, isLoading: false }),
 
       goToInput: () => set({ screen: 'input' }),
@@ -139,6 +154,7 @@ export const useInputStore = create<InputState>()(
           parseResult: null,
           isLoading: false,
           error: null,
+          inputVersion: get().inputVersion + 1,
         }),
     }),
     {
@@ -160,6 +176,7 @@ export const useInputStore = create<InputState>()(
           selectedFile: null,
           isLoading: false,
           error: null,
+          inputVersion: current.inputVersion + 1,
         };
       },
     },
