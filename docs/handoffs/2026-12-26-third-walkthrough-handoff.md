@@ -45,9 +45,19 @@ A workbook with a header and 12 rows went through import, ten mapped items, two 
 
 ## Merge order
 
-Merge #146, #147, #148, #149, #150, #151, #152, #153, #154, and #155, with merge commits. #147 needs #146. The others start from `main`. This order and its reverse merge without a conflict and give tree `f14bb74`.
+Merge #146, #147, #148, #149, #150, #151, #152, #153, #154, and #155, with merge commits. #147 needs #146. The others start from `main`. This order and its reverse merge without a conflict and give tree `6f8191e`.
 
 All ten together pass: API 923 (9 more fail without DNS, as on `main`), Vitest 63, 89, 277, and 47, and browser 86.
+
+## Review of #157 to #168
+
+A second session wrote #157 to #168, and `2026-12-26-fresh-eyes-review-handoff.md` in #169 describes them. This session read each one, and confirmed that each test fails without its fix. One needed a replacement:
+
+| Replaced | By | Why |
+|---|---|---|
+| #166 | #170 | With #164, a required branch lost its answer when the user searched the same list again |
+
+Merge #146 to #156, then #157, #158, #159, #160, #162, #163, #164, #165, #170, #167, #168, and #169. Close #161, which #152 covers, and #166. Do not ship #164 without #170.
 
 ## Open items
 
@@ -63,4 +73,4 @@ The escaping of formulas in CSV files, and the security items of the desktop app
 
 ## Next step
 
-Merge the ten in the order above, then this file.
+Merge in the order that the review section gives.
